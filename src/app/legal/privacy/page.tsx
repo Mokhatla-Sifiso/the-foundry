@@ -4,6 +4,7 @@ import { DATA_CONTROLLER, DATA_RETENTION_DAYS, PRIVACY_POLICY_VERSION } from "@/
 export const metadata: Metadata = {
   title: "Privacy Policy",
   description: "How Mzwakhe Mokhatla handles personal data on this site.",
+  alternates: { canonical: "/legal/privacy" },
 };
 export default function PrivacyPage(): React.ReactElement {
   return (

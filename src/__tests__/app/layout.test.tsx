@@ -16,6 +16,9 @@ describe("RootLayout metadata", () => {
   it("opts into indexing", () => {
     expect(metadata.robots).toEqual(expect.objectContaining({ index: true, follow: true }));
   });
+  it("leaves the canonical URL to each page instead of pointing every page at the home page", () => {
+    expect(metadata.alternates?.canonical).toBeUndefined();
+  });
   it("offers the Ink mark in every icon slot and never the portrait", () => {
     const icons = JSON.stringify(metadata.icons);
     expect(icons).toContain("/favicon.ico?v=3");
