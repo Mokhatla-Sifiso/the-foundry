@@ -52,7 +52,6 @@ export const metadata: Metadata = {
   publisher: SITE.name,
   applicationName: SITE.name,
   category: "technology",
-  alternates: { canonical: "/" },
   openGraph: {
     type: "website",
     siteName: SITE.name,
