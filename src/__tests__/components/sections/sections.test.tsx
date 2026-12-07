@@ -17,7 +17,7 @@ import { Recruiters } from "@/components/sections/Recruiters";
 import { Services } from "@/components/sections/Services";
 import { Statement } from "@/components/sections/Statement";
 import { Work } from "@/components/sections/Work";
-import { FAQS, NAVLINKS, SERVICES, SITE, WORK, XP } from "@/lib/constants";
+import { FAQS, HERO_STATUE, NAVLINKS, SERVICES, SITE, WORK, XP } from "@/lib/constants";
 describe("Recruiters", () => {
   it("renders three tier cards, each routed to its own access path, plus one email link", () => {
     const { container } = render(<Recruiters />);
@@ -34,6 +34,13 @@ describe("Recruiters", () => {
   });
 });
 describe("Hero", () => {
+  let getContext: jest.SpyInstance;
+  beforeEach(() => {
+    getContext = jest.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  });
+  afterEach(() => {
+    getContext.mockRestore();
+  });
   it("renders the spec's lowercase wordmark + h1 + Scroll cue", () => {
     const { container } = render(<Hero />);
     expect(container.querySelector(".hero-mark")?.textContent).toBe("mzwakhe");
@@ -46,11 +53,41 @@ describe("Hero", () => {
     const { container } = render(<Hero />);
     expect(container.querySelector("section#top")).not.toBeNull();
   });
-  it("renders the portrait next/image with the SITE.portrait src + descriptive alt", () => {
+  it("renders the marble statue next/image with a descriptive alt", () => {
     render(<Hero />);
     const img = screen.getByAltText(`Portrait of ${SITE.name}`) as HTMLImageElement;
     expect(img).toBeInTheDocument();
-    expect(img.getAttribute("src")).toBe(SITE.portrait);
+    expect(img.getAttribute("src")).toBe(HERO_STATUE.src);
+  });
+  it("draws the marble name on a decorative canvas and keeps the real text for assistive tech", () => {
+    const { container } = render(<Hero />);
+    const mark = container.querySelector(".hero-mark");
+    const canvas = mark?.querySelector("canvas.marble-name-canvas");
+    expect(canvas?.getAttribute("aria-hidden")).toBe("true");
+    expect(mark?.querySelector(".marble-name-text")?.textContent).toBe("mzwakhe");
+    expect(mark?.querySelector(".marble-name-baseline")?.getAttribute("aria-hidden")).toBe("true");
+  });
+  it("lays decorative airborne sand behind and in front of the statue", () => {
+    const { container } = render(<Hero />);
+    const air = container.querySelectorAll("section#top > canvas");
+    expect(air).toHaveLength(2);
+    air.forEach((canvas) => {
+      expect(canvas.getAttribute("aria-hidden")).toBe("true");
+      expect(canvas.className).not.toContain("ready");
+    });
+    expect(getContext).toHaveBeenCalledWith("2d");
+  });
+  it("overlays the decorative crack light on the statue art", () => {
+    const { container } = render(<Hero />);
+    const light = container.querySelector(`.hero-statue-art img[src="${HERO_STATUE.light}"]`);
+    expect(light).not.toBeNull();
+    expect(light?.getAttribute("alt")).toBe("");
+    expect(light?.getAttribute("aria-hidden")).toBe("true");
+  });
+  it("falls back to the plain name when WebGL2 is unavailable", () => {
+    const { container } = render(<Hero />);
+    expect(getContext).toHaveBeenCalledWith("webgl2", expect.any(Object));
+    expect(container.querySelector(".marble-name.is-ready")).toBeNull();
   });
 });
 describe("Statement", () => {
