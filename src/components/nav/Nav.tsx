@@ -19,8 +19,9 @@ function useBackdropTone(ref: React.RefObject<HTMLElement | null>): Tone {
       const box = el.getBoundingClientRect();
       if (box.width === 0) return;
       const stack = document.elementsFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-      for (const node of stack) {
-        if (el.contains(node) || node.closest(".nav")) continue;
+      const self = stack.findIndex((node) => el.contains(node));
+      for (const node of stack.slice(self + 1)) {
+        if (node.closest(".nav")) continue;
         const parts = getComputedStyle(node).backgroundColor.match(/[\d.]+/g);
         if (!parts || parts.length < 3) continue;
         if (parts.length > 3 && Number(parts[3]) < 0.5) continue;
@@ -36,10 +37,18 @@ function useBackdropTone(ref: React.RefObject<HTMLElement | null>): Tone {
       raf = requestAnimationFrame(sample);
     };
     schedule();
+    const theme = new MutationObserver(schedule);
+    theme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    const settled = (event: TransitionEvent): void => {
+      if (event.propertyName === "background-color") schedule();
+    };
+    document.addEventListener("transitionend", settled);
     window.addEventListener("scroll", schedule, { passive: true });
     window.addEventListener("resize", schedule);
     return () => {
       cancelAnimationFrame(raf);
+      theme.disconnect();
+      document.removeEventListener("transitionend", settled);
       window.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", schedule);
     };
