@@ -11,8 +11,7 @@ export function Work(): React.ReactElement {
         <div className="work-head">
           <Reveal>
             <h2>
-              A track record of turning ideas into{" "}
-              <span style={{ color: "var(--candy)" }}>digital realities.</span>
+              A track record of turning ideas into <span className="em">digital realities.</span>
             </h2>
           </Reveal>
           <Reveal delay={0.06}>
