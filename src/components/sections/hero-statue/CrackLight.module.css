@@ -1,0 +1,27 @@
+.light {
+  --glow: 0.8;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  mix-blend-mode: plus-lighter;
+  opacity: var(--glow);
+  animation: breathe 7.5s ease-in-out infinite alternate;
+}
+
+:global([data-theme="dark"]) .light {
+  --glow: 0.9;
+}
+
+@keyframes breathe {
+  from {
+    opacity: calc(var(--glow) * 0.85);
+  }
+  to {
+    opacity: var(--glow);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .light {
+    animation: none;
+  }
+}
