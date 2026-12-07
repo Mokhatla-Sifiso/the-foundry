@@ -1,4 +1,4 @@
-import { NAVLINKS, SERVICES, SITE, WORK, XP } from "@/lib/constants";
+import { HERO_STATUE, NAVLINKS, SERVICES, SITE, WORK, XP } from "@/lib/constants";
 describe("SITE", () => {
   it("carries the spec identity strings verbatim", () => {
     expect(SITE.name).toBe("Mzwakhe Mokhatla");
@@ -12,6 +12,14 @@ describe("SITE", () => {
     expect(SITE.cvHref).toBe("/api/cv");
     expect(SITE.cvFileName).toBe("Mzwakhe_Sifiso_Mokhatla_CV.pdf");
     expect(SITE.portrait).toBe("/img/Potrait.png");
+  });
+});
+describe("HERO_STATUE", () => {
+  it("serves the marble statue from /public, separate from the share portrait", () => {
+    expect(HERO_STATUE.src).toBe("/img/statue-marble-full.png");
+    expect(HERO_STATUE.src).not.toBe(SITE.portrait);
+    expect(HERO_STATUE.width).toBeGreaterThan(0);
+    expect(HERO_STATUE.height).toBeGreaterThan(0);
   });
 });
 describe("NAVLINKS", () => {

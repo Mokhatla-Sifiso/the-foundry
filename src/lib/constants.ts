@@ -9,6 +9,12 @@ export const SITE = {
   cvFileName: "Mzwakhe_Sifiso_Mokhatla_CV.pdf",
   portrait: "/img/Potrait.png",
 } as const;
+export const HERO_STATUE = {
+  src: "/img/statue-marble-full.png",
+  light: "/img/statue-crack-light.webp",
+  width: 1024,
+  height: 1440,
+} as const;
 export const CONTACT_INTENTS = [
   { value: "contract", label: "Contract" },
   { value: "freelance", label: "Freelance" },
