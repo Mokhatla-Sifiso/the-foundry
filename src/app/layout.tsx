@@ -98,7 +98,7 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#e9f1f5" },
+    { media: "(prefers-color-scheme: light)", color: "#c4bfb7" },
     { media: "(prefers-color-scheme: dark)", color: "#020202" },
   ],
   width: "device-width",

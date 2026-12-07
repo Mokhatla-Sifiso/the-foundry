@@ -8,17 +8,8 @@ export function Experience(): React.ReactElement {
           Experience
         </Reveal>
         <Reveal delay={0.05}>
-          <h2
-            style={{
-              fontWeight: 700,
-              fontSize: "clamp(30px, 4.6vw, 60px)",
-              letterSpacing: "-.035em",
-              lineHeight: 1,
-              marginBottom: 44,
-              maxWidth: "18ch",
-            }}
-          >
-            Five years building <span style={{ color: "var(--candy)" }}>at scale.</span>
+          <h2 className="xp-h">
+            Five years building <span className="em">at scale.</span>
           </h2>
         </Reveal>
 
