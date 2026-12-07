@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
-import { Onest } from "next/font/google";
+import { Inter_Tight, Onest } from "next/font/google";
 import { Loader } from "@/components/Loader";
 import { ThemeScript } from "@/components/ThemeScript";
 import { TabAccessScript } from "@/components/TabAccessScript";
@@ -18,6 +18,12 @@ const onest = Onest({
   variable: "--font-onest",
   subsets: ["latin"],
   weight: ["400", "500", "600", "700", "800", "900"],
+  display: "swap",
+});
+
+const display = Inter_Tight({
+  variable: "--font-display",
+  subsets: ["latin"],
   display: "swap",
 });
 
@@ -173,7 +179,7 @@ export default async function RootLayout({
   const nonce = requestHeaders.get("x-nonce") ?? undefined;
   const gated = requestHeaders.has(RETURN_HEADER);
   return (
-    <html lang="en" className={onest.variable} suppressHydrationWarning>
+    <html lang="en" className={`${onest.variable} ${display.variable}`} suppressHydrationWarning>
       <head>
         <ThemeScript nonce={nonce} />
         <TabAccessScript nonce={nonce} gated={gated} />
