@@ -35,7 +35,6 @@ export const AI_TOOLS: ReadonlyArray<ToolGroup> = [
     tools: [
       { kind: "icon", name: "Claude Code", path: siClaude.path },
       { kind: "icon", name: "Codex", path: OPENAI_PATH },
-      { kind: "mono", name: "OpenClaw", short: "OC" },
       { kind: "icon", name: "Cursor", path: siCursor.path },
       { kind: "icon", name: "Copilot", path: siGithubcopilot.path },
     ],

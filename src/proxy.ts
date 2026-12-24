@@ -1,7 +1,19 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { ACCESS_COOKIE, GATE_PATH, RETURN_HEADER, hasAccess, isExempt } from "@/lib/gate/access";
+import { PRODUCTION_SITE_URL } from "@/lib/site-url";
 
 export function proxy(request: NextRequest): NextResponse {
+  const host = (request.headers.get("host") ?? request.nextUrl.host).toLowerCase();
+  const verificationFile = /^\/google[0-9a-f]+\.html$/.test(request.nextUrl.pathname);
+  if (
+    process.env.VERCEL_ENV === "production" &&
+    host.endsWith(".vercel.app") &&
+    !verificationFile
+  ) {
+    const { pathname, search } = request.nextUrl;
+    return NextResponse.redirect(new URL(`${pathname}${search}`, PRODUCTION_SITE_URL), 308);
+  }
+
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const isDev = process.env.NODE_ENV === "development";
 
@@ -34,6 +46,7 @@ export function proxy(request: NextRequest): NextResponse {
   const { pathname, search } = request.nextUrl;
   const gated = !isExempt(pathname) && !hasAccess(request.cookies.get(ACCESS_COOKIE)?.value);
   if (gated) requestHeaders.set(RETURN_HEADER, `${pathname}${search}`);
+  else requestHeaders.delete(RETURN_HEADER);
 
   const response = gated
     ? NextResponse.rewrite(new URL(GATE_PATH, request.url), {

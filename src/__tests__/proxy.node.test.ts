@@ -36,7 +36,7 @@ describe("proxy CSP", () => {
 
 describe("proxy site gate (FR-UG-01)", () => {
   const rewrittenTo = (res: Response): string | null => res.headers.get("x-middleware-rewrite");
-  const withAccess = (path: string, value = "v1"): NextRequest => {
+  const withAccess = (path: string, value = "v2"): NextRequest => {
     const r = req(path);
     r.cookies.set("site-access", value);
     return r;
@@ -63,14 +63,61 @@ describe("proxy site gate (FR-UG-01)", () => {
     expect(res.headers.get("x-middleware-request-x-gate-return")).toBeNull();
   });
 
+  it("drops a gate return header sent by the visitor when the page is not gated", () => {
+    const r = withAccess("/recruiter");
+    r.headers.set("x-gate-return", "/spoofed");
+    const res = proxy(r);
+    expect(res.headers.get("x-middleware-request-x-gate-return")).toBeNull();
+    expect(res.headers.get("x-middleware-override-headers")).not.toContain("x-gate-return");
+  });
+
   it("gates again when the cookie is from an older version", () => {
     expect(rewrittenTo(proxy(withAccess("/", "v0")))).not.toBeNull();
+    expect(rewrittenTo(proxy(withAccess("/", "v1")))).not.toBeNull();
   });
 
   it("never gates the legal pages or the pages sign-up emails open", () => {
     for (const path of ["/legal/privacy", "/updates/confirm?token=x", "/robots.txt"]) {
       expect(rewrittenTo(proxy(req(path)))).toBeNull();
     }
+  });
+});
+
+describe("proxy canonical host", () => {
+  const ORIGINAL = process.env.VERCEL_ENV;
+  const at = (url: string): NextRequest => new NextRequest(new URL(url));
+
+  afterEach(() => {
+    if (ORIGINAL === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = ORIGINAL;
+  });
+
+  it("sends production pages on a vercel.app host to the custom domain, path and query intact", () => {
+    process.env.VERCEL_ENV = "production";
+    const res = proxy(at("https://the-foundry-seven.vercel.app/legal/privacy?x=1"));
+    expect(res.status).toBe(308);
+    expect(res.headers.get("location")).toBe("https://www.mzwakhemokhatla.co.za/legal/privacy?x=1");
+  });
+
+  it("serves the custom domain itself without a redirect", () => {
+    process.env.VERCEL_ENV = "production";
+    const res = proxy(at("https://www.mzwakhemokhatla.co.za/"));
+    expect(res.status).not.toBe(308);
+    expect(res.headers.get("content-security-policy")).toBeTruthy();
+  });
+
+  it("serves the Search Console verification file on the vercel.app host instead of redirecting it", () => {
+    process.env.VERCEL_ENV = "production";
+    const res = proxy(at("https://the-foundry-seven.vercel.app/googlece08adeaa482e5a2.html"));
+    expect(res.status).not.toBe(308);
+    expect(proxy(at("https://the-foundry-seven.vercel.app/google.html")).status).toBe(308);
+    expect(proxy(at("https://the-foundry-seven.vercel.app/googlex1.html")).status).toBe(308);
+  });
+
+  it("leaves preview deployments on their own vercel.app host", () => {
+    process.env.VERCEL_ENV = "preview";
+    const res = proxy(at("https://the-foundry-git-branch.vercel.app/"));
+    expect(res.status).not.toBe(308);
   });
 });
 
