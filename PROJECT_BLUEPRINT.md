@@ -10807,6 +10807,22 @@ describe("SignUp validation", () => {
     });
   });
 });
+describe("SignUp typing", () => {
+  it("keeps every character typed key by key into each of the five fields", async () => {
+    const user = setupUser();
+    render(<SignUp onBack={() => {}} onSubmit={() => {}} onAlreadyVerified={() => {}} />);
+    await user.type(screen.getByLabelText(/Full name/i), "Jo P");
+    await user.type(screen.getByLabelText(/Work email/i), "j@a.co");
+    await user.type(screen.getByLabelText(/^Company$/i), "Acme");
+    await user.type(screen.getByLabelText(/Hiring for/i), "Lead");
+    await user.type(screen.getByLabelText(/LinkedIn/i), "ac.me");
+    expect(screen.getByLabelText(/Full name/i)).toHaveValue("Jo P");
+    expect(screen.getByLabelText(/Work email/i)).toHaveValue("j@a.co");
+    expect(screen.getByLabelText(/^Company$/i)).toHaveValue("Acme");
+    expect(screen.getByLabelText(/Hiring for/i)).toHaveValue("Lead");
+    expect(screen.getByLabelText(/LinkedIn/i)).toHaveValue("ac.me");
+  });
+});
 ```
 
 ### `src/__tests__/components/sections/AISection.peak.test.tsx`
