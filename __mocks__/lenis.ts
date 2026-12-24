@@ -1,6 +1,5 @@
 class LenisMock {
-  constructor(_options?: Record<string, unknown>) {}
-  raf(_time: number): void {}
+  raf(): void {}
   destroy(): void {}
 }
 export default LenisMock;

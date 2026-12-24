@@ -181,7 +181,7 @@ the-foundry/
 
 There is **no** `tailwind.config.js` (Tailwind v4 is CSS-configured). `next.config.ts` is empty (`{}`). The essential non-obvious scaffold facts:
 
-- **`package.json` scripts**: `dev: next dev`, `build: prisma generate && next build`, `postinstall: prisma generate`, `start: next start`, `lint: eslint`, `test: jest`, `test:coverage: jest --coverage`, `typecheck: tsc --noEmit`, `format`/`format:check` via Prettier over `src/**/*.{ts,tsx,css}`, `__mocks__`, `prisma/*.ts`, and root `*.{ts,tsx,json,md}`.
+- **`package.json` scripts**: `dev: next dev`, `build: prisma generate && next build`, `postinstall: prisma generate`, `start: next start`, `lint: eslint --max-warnings 0`, `test: jest`, `test:coverage: jest --coverage`, `typecheck: tsc --noEmit`, `format`/`format:check` via Prettier over `src/**/*.{ts,tsx,css}`, `__mocks__`, `prisma/*.ts`, `.github`, `docs`, and root `*.{ts,tsx,mjs,json,md}`.
 - **`tsconfig.json`**: target ES2017; libs dom/dom.iterable/esnext; `strict`, `noEmit`, `esModuleInterop`, `module: esnext`, `moduleResolution: bundler`, `resolveJsonModule`, `isolatedModules`, `jsx: react-jsx`, Next TS plugin, `paths: {"@/*": ["./src/*"]}`.
 - **`postcss.config.mjs`**: single plugin `@tailwindcss/postcss`.
 - **`eslint.config.mjs`**: flat config composing `eslint-config-next` (core-web-vitals + typescript) and `globalIgnores([".next/**","out/**","build/**","next-env.d.ts","coverage/**"])`.
@@ -691,13 +691,13 @@ Useful: `npm run typecheck`, `npm run test`, `npm run test:coverage`, `npm run l
     "build": "prisma generate && next build",
     "postinstall": "prisma generate",
     "start": "next start",
-    "lint": "eslint",
+    "lint": "eslint --max-warnings 0",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
     "typecheck": "tsc --noEmit",
-    "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"__mocks__/**/*.{ts,tsx}\" \"prisma/*.ts\" \"*.{ts,tsx,json,md}\"",
-    "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"__mocks__/**/*.{ts,tsx}\" \"prisma/*.ts\" \"*.{ts,tsx,json,md}\""
+    "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"__mocks__/**/*.{ts,tsx}\" \"prisma/*.ts\" .github docs \"*.{ts,tsx,mjs,json,md}\"",
+    "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"__mocks__/**/*.{ts,tsx}\" \"prisma/*.ts\" .github docs \"*.{ts,tsx,mjs,json,md}\""
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.1.0",
@@ -10732,19 +10732,27 @@ describe("SignIn", () => {
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SignUp } from "@/components/recruiter/SignUp";
-async function fillValid(user: ReturnType<typeof userEvent.setup>): Promise<void> {
-  await user.type(screen.getByLabelText(/Full name/i), "Jordan Pillay");
-  await user.type(screen.getByLabelText(/Work email/i), "jordan@acme.co");
-  await user.type(screen.getByLabelText(/^Company$/i), "Acme");
-  await user.type(screen.getByLabelText(/Hiring for/i), "Frontend Engineer");
-  await user.type(screen.getByLabelText(/LinkedIn/i), "acme.co");
+type User = ReturnType<typeof userEvent.setup>;
+function setupUser(): User {
+  return userEvent.setup({ delay: null });
+}
+async function enter(user: User, label: RegExp, value: string): Promise<void> {
+  await user.click(screen.getByLabelText(label));
+  await user.paste(value);
+}
+async function fillValid(user: User): Promise<void> {
+  await enter(user, /Full name/i, "Jordan Pillay");
+  await enter(user, /Work email/i, "jordan@acme.co");
+  await enter(user, /^Company$/i, "Acme");
+  await enter(user, /Hiring for/i, "Frontend Engineer");
+  await enter(user, /LinkedIn/i, "acme.co");
   await user.click(screen.getByLabelText(/Recruiter Terms/i));
   await user.click(screen.getByLabelText(/Privacy Policy/i));
 }
 describe("SignUp validation", () => {
   it("blocks submit and surfaces 5 inline errors when all fields are empty", async () => {
     const onSubmit = jest.fn();
-    const user = userEvent.setup();
+    const user = setupUser();
     render(<SignUp onBack={() => {}} onSubmit={onSubmit} onAlreadyVerified={() => {}} />);
     await user.click(screen.getByRole("button", { name: /Send verification code/i }));
     expect(onSubmit).not.toHaveBeenCalled();
@@ -10756,13 +10764,13 @@ describe("SignUp validation", () => {
   });
   it("does not block free-mail addresses client-side (server enforces the rule with admin bypass)", async () => {
     const onSubmit = jest.fn();
-    const user = userEvent.setup();
+    const user = setupUser();
     render(<SignUp onBack={() => {}} onSubmit={onSubmit} onAlreadyVerified={() => {}} />);
-    await user.type(screen.getByLabelText(/Full name/i), "Jordan Pillay");
-    await user.type(screen.getByLabelText(/Work email/i), "jordan@gmail.com");
-    await user.type(screen.getByLabelText(/^Company$/i), "Acme Talent");
-    await user.type(screen.getByLabelText(/Hiring for/i), "Senior Frontend Engineer");
-    await user.type(screen.getByLabelText(/LinkedIn/i), "acme.com");
+    await enter(user, /Full name/i, "Jordan Pillay");
+    await enter(user, /Work email/i, "jordan@gmail.com");
+    await enter(user, /^Company$/i, "Acme Talent");
+    await enter(user, /Hiring for/i, "Senior Frontend Engineer");
+    await enter(user, /LinkedIn/i, "acme.com");
     await user.click(screen.getByLabelText(/Recruiter Terms/i));
     await user.click(screen.getByLabelText(/Privacy Policy/i));
     await user.click(screen.getByRole("button", { name: /Send verification code/i }));
@@ -10770,20 +10778,20 @@ describe("SignUp validation", () => {
   });
   it("requires both Terms and Privacy checkboxes before submit", async () => {
     const onSubmit = jest.fn();
-    const user = userEvent.setup();
+    const user = setupUser();
     render(<SignUp onBack={() => {}} onSubmit={onSubmit} onAlreadyVerified={() => {}} />);
-    await user.type(screen.getByLabelText(/Full name/i), "Jordan");
-    await user.type(screen.getByLabelText(/Work email/i), "jordan@acme.co");
-    await user.type(screen.getByLabelText(/^Company$/i), "Acme");
-    await user.type(screen.getByLabelText(/Hiring for/i), "Frontend");
-    await user.type(screen.getByLabelText(/LinkedIn/i), "acme.co");
+    await enter(user, /Full name/i, "Jordan");
+    await enter(user, /Work email/i, "jordan@acme.co");
+    await enter(user, /^Company$/i, "Acme");
+    await enter(user, /Hiring for/i, "Frontend");
+    await enter(user, /LinkedIn/i, "acme.co");
     await user.click(screen.getByRole("button", { name: /Send verification code/i }));
     expect(onSubmit).not.toHaveBeenCalled();
     expect(screen.getByText(/accept the Recruiter Terms and Privacy Policy/i)).toBeInTheDocument();
   });
   it("submits trimmed values + acceptance flags when every field is valid", async () => {
     const onSubmit = jest.fn();
-    const user = userEvent.setup();
+    const user = setupUser();
     render(<SignUp onBack={() => {}} onSubmit={onSubmit} onAlreadyVerified={() => {}} />);
     await fillValid(user);
     await user.click(screen.getByRole("button", { name: /Send verification code/i }));
