@@ -1,10 +1,12 @@
 jest.mock("framer-motion");
-jest.mock("next/image", () => ({
-  __esModule: true,
-  default: ({ src, alt, ...rest }: { src: string; alt: string }) => (
-    <img src={src} alt={alt} {...rest} />
-  ),
-}));
+jest.mock("next/image", () => {
+  const { default: Image } = jest.requireActual<typeof import("next/image")>("next/image");
+  return {
+    __esModule: true,
+    default: ({ alt, ...rest }: ImageProps) => <Image alt={alt} {...rest} unoptimized />,
+  };
+});
+import type { ImageProps } from "next/image";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { AISection } from "@/components/sections/AISection";
 import { Faq } from "@/components/sections/Faq";
