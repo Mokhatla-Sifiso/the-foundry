@@ -5,7 +5,7 @@
 > 1. **The Narrative (Sections 0–28)** covers the _why_ and _how_: architecture, every subsystem, every algorithm and formula, the design system, all content data, flows, and operational setup. Authored from the code.
 > 2. **The Source Appendix (Section 29)** is the _ground truth_: the complete verbatim source of every text file in the repository, so nothing is lost to paraphrase. If the Narrative and the Appendix ever disagree, the Appendix wins.
 >
-> Binary assets (the portrait PNG, the CV PDF, the favicon) cannot be represented as text and are documented by path, purpose, and dimensions in Section 5; supply your own.
+> Binary assets (the portrait PNG, the CV PDF, the favicon, the seven Onest font files) cannot be represented as text and are documented by path, purpose, and dimensions in Section 5; supply your own, except the font files, which are copied as they are.
 
 ---
 
@@ -47,7 +47,7 @@ The project is intentionally comment-free across every source file, apart from t
 **Styling**
 
 - **Tailwind CSS v4** (`tailwindcss@^4`, `@tailwindcss/postcss@^4`): used via `@import "tailwindcss"` and the new `@theme inline` / `@variant` CSS-first configuration (no `tailwind.config.js`). The vast majority of styling is hand-written CSS in `globals.css` and a few component CSS files; Tailwind is present mostly for its reset + token bridge.
-- Font: **Onest** via `next/font/google` (weights 400–900), exposed as CSS var `--font-onest`.
+- Font: **Onest** (weights 400–900), served from the seven font files kept in `src/app/fonts/` and declared in `src/app/fonts/onest.module.css`, exposed as CSS var `--font-onest`. The build fetches no font.
 
 **Animation / scroll**
 
@@ -140,6 +140,9 @@ the-foundry/
    │  ├─ error.tsx                 global error boundary (client)
    │  ├─ globals.css               design system + all page styling (2072 lines)
    │  ├─ favicon.ico               [BINARY]
+   │  ├─ fonts/onest-*.woff2       [BINARY] the seven Onest font files, one per range of characters
+   │  ├─ fonts/onest.module.css    font declarations, fallback face, --font-onest
+   │  ├─ fonts/OFL.txt             the font's licence (SIL Open Font License 1.1)
    │  ├─ robots.ts  sitemap.ts     SEO route handlers
    │  ├─ legal/{privacy,cookies,terms}/page.tsx   legal pages
    │  ├─ recruiter/page.tsx        recruiter state machine (client)
@@ -174,6 +177,7 @@ the-foundry/
 - `public/img/Potrait.png`: portrait, rendered `object-fit: cover` in a rounded frame; used as OG/Twitter image and apple-touch icon (so ideally ≥1200×630 usable). Filename is literally `Potrait.png` (historical typo, referenced as `SITE.portrait`).
 - `public/cv/Mzwakhe_Sifiso_Mokhatla_CV.pdf`: the CV the recruiter flow ultimately offers.
 - `src/app/favicon.ico`: site favicon.
+- `src/app/fonts/onest-cyrillic-ext.woff2`, `onest-cyrillic.woff2`, `onest-math.woff2`, `onest-symbols.woff2`, `onest-vietnamese.woff2`, `onest-latin-ext.woff2` and `onest-latin.p.woff2`: the seven Onest font files (variable, 144,628 bytes together), one per range of characters. Copy them as they are, with the licence `src/app/fonts/OFL.txt` beside them; a different file would change the look.
 
 ---
 
@@ -249,7 +253,7 @@ App Router, RSC-by-default. Client components are explicitly `"use client"` (all
 
 ## 10. Root layout & document head (`app/layout.tsx`)
 
-- Loads **Onest** (`next/font/google`, weights 400–900, `display:swap`, `variable:"--font-onest"`), applied as `className={onest.variable}` on `<html>`.
+- Loads **Onest** from `./fonts/onest.module.css`: seven `@font-face` declarations, one per font file and range of characters (weights 400–900, `font-display: swap`), a fallback face based on Arial with fixed adjustments, and the class `variable`, which sets `--font-onest` and is applied as `className={onest.variable}` on `<html>`. The Latin file is named `onest-latin.p.woff2` because Next.js preloads a font file when its built name carries `.p.`; without it the font would load later.
 - **Full metadata** (`export const metadata`): `metadataBase` from `SITE_URL`; title default `"Mzwakhe Mokhatla, Software Engineer"` with template `%s · Mzwakhe Mokhatla`; a long SEO description; a `keywords` array; `authors/creator/publisher/applicationName`; `category:"technology"`; `alternates.canonical:"/"`; **OpenGraph** (type website, `en_ZA`, portrait 1200×630) and **Twitter** (`summary_large_image`); `robots` (index/follow + googleBot `max-image-preview:large`, `max-snippet:-1`); `icons.apple: SITE.portrait`.
 - **Viewport** (`export const viewport`): `themeColor` per color scheme (`#e9f1f5` light / `#020202` dark), `width:device-width`, `initialScale:1`.
 - **`StructuredData()`** injects two JSON-LD `<script type="application/ld+json">` blocks: a **Person** (name, url, image, email, telephone, jobTitle, description, PostalAddress Pretoria/South Africa, `worksFor` MTN + Accenture, `knowsAbout` skill list) and a **WebSite**.
@@ -640,7 +644,7 @@ Useful: `npm run typecheck`, `npm run test`, `npm run test:coverage`, `npm run l
 4. Recreate `src/lib/**` (site-url, constants, colors, db, api, recruiter, lenis-bus, auth/_, privacy/_).
 5. Recreate `src/hooks/**`, then `src/components/**` (primitives → nav/sections/devices/legal/privacy/recruiter), then `src/app/**` (layout, page, error, api routes, legal, recruiter, robots/sitemap).
 6. Recreate `src/app/globals.css`, `src/app/recruiter/recruiter.css`, `src/components/legal/legal.css`, `src/components/privacy/consent.css` verbatim (Appendix).
-7. Supply binaries: `public/img/Potrait.png`, `public/cv/*.pdf`, `src/app/favicon.ico`.
+7. Supply binaries: `public/img/Potrait.png`, `public/cv/*.pdf`, `src/app/favicon.ico`; copy `src/app/fonts/*.woff2` and `src/app/fonts/OFL.txt` as they are.
 8. Add `__mocks__/*`, `jest.config.ts`, `jest.setup.ts`, `src/__tests__/**`; `npm test` → 102 pass.
 9. Add `.nvmrc`, `.github/workflows/ci.yml` and `README.md`.
 10. Set env, `npm run dev`, verify; deploy to Vercel per Section 24.
@@ -673,7 +677,7 @@ Useful: `npm run typecheck`, `npm run test`, `npm run test:coverage`, `npm run l
 
 # 29. APPENDIX: Complete verbatim source
 
-> Every text file in the repository, byte-exact, follows below (excluding `package-lock.json` and binary assets). This is the authoritative source; the Narrative above explains it. Generated directly from disk.
+> Every text file in the repository, byte-exact, follows below (excluding `package-lock.json`, `src/app/fonts/OFL.txt` and binary assets). This is the authoritative source; the Narrative above explains it. Generated directly from disk.
 
 ---
 
@@ -6464,6 +6468,120 @@ export default function GlobalError({
 }
 ```
 
+### `src/app/fonts/onest.module.css`
+
+```css
+@font-face {
+  font-family: "Onest";
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url("./onest-cyrillic-ext.woff2") format("woff2");
+  unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+
+@font-face {
+  font-family: "Onest";
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url("./onest-cyrillic.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "Onest";
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url("./onest-math.woff2") format("woff2");
+  unicode-range:
+    U+0302-0303, U+0305, U+0307-0308, U+0310, U+0312, U+0315, U+031A, U+0326-0327, U+032C,
+    U+032F-0330, U+0332-0333, U+0338, U+033A, U+0346, U+034D, U+0391-03A1, U+03A3-03A9, U+03B1-03C9,
+    U+03D1, U+03D5-03D6, U+03F0-03F1, U+03F4-03F5, U+2016-2017, U+2034-2038, U+203C, U+2040, U+2043,
+    U+2047, U+2050, U+2057, U+205F, U+2070-2071, U+2074-209F, U+20D0-20DC, U+20E1, U+20E5-20EF,
+    U+2100-2112, U+2114-2115, U+2117-2121, U+2123-214F, U+2190, U+2192, U+2194-21AE, U+21B0-21E5,
+    U+21F1-21F2, U+21F4-2211, U+2213-2214, U+2216-22FF, U+2308-230B, U+2310, U+2319, U+231C-2321,
+    U+2336-237A, U+237C, U+2395, U+239B-23B7, U+23D0, U+23DC-23E1, U+2474-2475, U+25AF, U+25B3,
+    U+25B7, U+25BD, U+25C1, U+25CA, U+25CC, U+25FB, U+266D-266F, U+27C0-27FF, U+2900-2AFF,
+    U+2B0E-2B11, U+2B30-2B4C, U+2BFE, U+3030, U+FF5B, U+FF5D, U+1D400-1D7FF, U+1EE00-1EEFF;
+}
+
+@font-face {
+  font-family: "Onest";
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url("./onest-symbols.woff2") format("woff2");
+  unicode-range:
+    U+0001-000C, U+000E-001F, U+007F-009F, U+20DD-20E0, U+20E2-20E4, U+2150-218F, U+2190, U+2192,
+    U+2194-2199, U+21AF, U+21E6-21F0, U+21F3, U+2218-2219, U+2299, U+22C4-22C6, U+2300-243F,
+    U+2440-244A, U+2460-24FF, U+25A0-27BF, U+2800-28FF, U+2921-2922, U+2981, U+29BF, U+29EB,
+    U+2B00-2BFF, U+4DC0-4DFF, U+FFF9-FFFB, U+10140-1018E, U+10190-1019C, U+101A0, U+101D0-101FD,
+    U+102E0-102FB, U+10E60-10E7E, U+1D2C0-1D2D3, U+1D2E0-1D37F, U+1F000-1F0FF, U+1F100-1F1AE,
+    U+1F1E6-1F1FF, U+1F30D-1F30F, U+1F315, U+1F31C, U+1F31E, U+1F320-1F32C, U+1F336, U+1F378,
+    U+1F37D, U+1F382, U+1F393-1F39F, U+1F3A7-1F3A8, U+1F3AC-1F3AF, U+1F3C2, U+1F3C4-1F3C6,
+    U+1F3CA-1F3CE, U+1F3D4-1F3E0, U+1F3ED, U+1F3F1-1F3F3, U+1F3F5-1F3F7, U+1F408, U+1F415, U+1F41F,
+    U+1F426, U+1F43F, U+1F441-1F442, U+1F444, U+1F446-1F449, U+1F44C-1F44E, U+1F453, U+1F46A,
+    U+1F47D, U+1F4A3, U+1F4B0, U+1F4B3, U+1F4B9, U+1F4BB, U+1F4BF, U+1F4C8-1F4CB, U+1F4D6, U+1F4DA,
+    U+1F4DF, U+1F4E3-1F4E6, U+1F4EA-1F4ED, U+1F4F7, U+1F4F9-1F4FB, U+1F4FD-1F4FE, U+1F503,
+    U+1F507-1F50B, U+1F50D, U+1F512-1F513, U+1F53E-1F54A, U+1F54F-1F5FA, U+1F610, U+1F650-1F67F,
+    U+1F687, U+1F68D, U+1F691, U+1F694, U+1F698, U+1F6AD, U+1F6B2, U+1F6B9-1F6BA, U+1F6BC,
+    U+1F6C6-1F6CF, U+1F6D3-1F6D7, U+1F6E0-1F6EA, U+1F6F0-1F6F3, U+1F6F7-1F6FC, U+1F700-1F80B,
+    U+1F810-1F847, U+1F850-1F859, U+1F860-1F887, U+1F890-1F8AD, U+1F8B0-1F8BB, U+1F8C0-1F8C1,
+    U+1F8D0-1F8D8, U+1F900-1F90B, U+1F93B, U+1F946, U+1F984, U+1F996, U+1F9E9, U+1FA00-1FA6F,
+    U+1FA70-1FA7C, U+1FA80-1FAC6, U+1FAC8, U+1FACC-1FADD, U+1FADF-1FAEB, U+1FAEF-1FAFA,
+    U+1FB00-1FBFF;
+}
+
+@font-face {
+  font-family: "Onest";
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url("./onest-vietnamese.woff2") format("woff2");
+  unicode-range:
+    U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301,
+    U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+
+@font-face {
+  font-family: "Onest";
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url("./onest-latin-ext.woff2") format("woff2");
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Onest";
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url("./onest-latin.p.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Onest Fallback";
+  src: local("Arial");
+  ascent-override: 92.2%;
+  descent-override: 28.99%;
+  line-gap-override: 0%;
+  size-adjust: 105.2%;
+}
+
+.variable {
+  --font-onest: "Onest", "Onest Fallback";
+}
+```
+
 ### `src/app/globals.css`
 
 ```css
@@ -8544,7 +8662,7 @@ html[data-theme="light"] .ai-showcase .bg-fade {
 
 ```tsx
 import type { Metadata, Viewport } from "next";
-import { Onest } from "next/font/google";
+import onest from "./fonts/onest.module.css";
 import { Loader } from "@/components/Loader";
 import { ThemeScript } from "@/components/ThemeScript";
 import { Toaster } from "@/components/primitives/Toaster";
@@ -8553,13 +8671,6 @@ import { ConsentBanner } from "@/components/privacy/ConsentBanner";
 import { SITE } from "@/lib/constants";
 import { SITE_URL } from "@/lib/site-url";
 import "./globals.css";
-
-const onest = Onest({
-  variable: "--font-onest",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800", "900"],
-  display: "swap",
-});
 
 const TITLE = `${SITE.name}, Software Engineer`;
 const DESCRIPTION =
@@ -11385,5 +11496,7 @@ These cannot be reproduced from text; supply your own equivalents (see Section 5
 - `public/img/Potrait.png`: hero portrait (~3.06 MB). Rendered `object-fit: cover` in a rounded frame; also used as the OpenGraph/Twitter image (target ≥1200×630 usable) and apple-touch icon. Filename spelling (`Potrait`) is intentional; it is referenced as `SITE.portrait`.
 - `public/cv/Mzwakhe_Sifiso_Mokhatla_CV.pdf`: the downloadable CV (~117 KB) offered at the end of the recruiter flow / "Download CV" links.
 - `src/app/favicon.ico`: site favicon (~25.9 KB).
+- `src/app/fonts/*.woff2`: the seven Onest font files (~144.6 KB together), listed in Section 5. Unlike the files above, these are copied as they are.
+- `src/app/fonts/OFL.txt`: omitted; the font's licence (SIL Open Font License 1.1), kept unchanged beside the font files.
 - `public/cv/.gitkeep`, `public/img/.gitkeep`: empty placeholders that keep the otherwise-empty asset directories under version control.
 - `package-lock.json`: omitted (regenerate with `npm install`); exact dependency versions are pinned in `package.json` above.

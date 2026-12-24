@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
-import { Onest } from "next/font/google";
+import onest from "./fonts/onest.module.css";
 import { Loader } from "@/components/Loader";
 import { ThemeScript } from "@/components/ThemeScript";
 import { TabAccessScript } from "@/components/TabAccessScript";
@@ -13,13 +13,6 @@ import { SITE } from "@/lib/constants";
 import { SITE_URL } from "@/lib/site-url";
 import { RETURN_HEADER } from "@/lib/gate/access";
 import "./globals.css";
-
-const onest = Onest({
-  variable: "--font-onest",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800", "900"],
-  display: "swap",
-});
 
 const TITLE = `${SITE.name}, Software Engineer`;
 const DESCRIPTION =
