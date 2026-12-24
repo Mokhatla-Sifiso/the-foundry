@@ -185,7 +185,7 @@ the-foundry/
 
 There is **no** `tailwind.config.js` (Tailwind v4 is CSS-configured). `next.config.ts` is empty (`{}`). The essential non-obvious scaffold facts:
 
-- **`package.json` scripts**: `dev: next dev`, `build: prisma generate && next build`, `postinstall: prisma generate`, `start: next start`, `lint: eslint --max-warnings 0`, `test: jest`, `test:coverage: jest --coverage`, `typecheck: tsc --noEmit`, `format`/`format:check` via Prettier over `src/**/*.{ts,tsx,css}`, `__mocks__`, `prisma/*.ts`, `.github`, `docs`, and root `*.{ts,tsx,mjs,json,md}`.
+- **`package.json` scripts**: `dev: next dev`, `build: prisma generate && next build`, `postinstall: prisma generate`, `start: next start`, `lint: eslint --max-warnings 0`, `test: jest`, `test:coverage: jest --coverage`, `typecheck: tsc --noEmit`, `format`/`format:check` via Prettier over `src/**/*.{ts,tsx,css}`, `__mocks__`, `prisma/*.ts`, `.github`, `docs`, `public`, and root `*.{ts,tsx,mjs,json,md}`.
 - **`tsconfig.json`**: target ES2017; libs dom/dom.iterable/esnext; `strict`, `noEmit`, `esModuleInterop`, `module: esnext`, `moduleResolution: bundler`, `resolveJsonModule`, `isolatedModules`, `jsx: react-jsx`, Next TS plugin, `paths: {"@/*": ["./src/*"]}`.
 - **`postcss.config.mjs`**: single plugin `@tailwindcss/postcss`.
 - **`eslint.config.mjs`**: flat config composing `eslint-config-next` (core-web-vitals + typescript) and `globalIgnores([".next/**","out/**","build/**","next-env.d.ts","coverage/**"])`.
@@ -700,8 +700,8 @@ Useful: `npm run typecheck`, `npm run test`, `npm run test:coverage`, `npm run l
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
     "typecheck": "tsc --noEmit",
-    "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"__mocks__/**/*.{ts,tsx}\" \"prisma/*.ts\" .github docs \"*.{ts,tsx,mjs,json,md}\"",
-    "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"__mocks__/**/*.{ts,tsx}\" \"prisma/*.ts\" .github docs \"*.{ts,tsx,mjs,json,md}\""
+    "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"__mocks__/**/*.{ts,tsx}\" \"prisma/*.ts\" .github docs public \"*.{ts,tsx,mjs,json,md}\"",
+    "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"__mocks__/**/*.{ts,tsx}\" \"prisma/*.ts\" .github docs public \"*.{ts,tsx,mjs,json,md}\""
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.1.0",
@@ -843,7 +843,6 @@ build
 coverage
 *.lock
 package-lock.json
-public
 .env*
 prisma/migrations
 ```
