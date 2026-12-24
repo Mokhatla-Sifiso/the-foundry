@@ -31,7 +31,7 @@ A one-person portfolio site with an unusually engineered feel, plus a **real, da
 
 Design language: cool, glassy, near-monochrome with a single signature accent: **"candy" blue `#b2d5e5`** on an **onyx `#020202`** / soft-ice `#e9f1f5` base. Light and dark themes. Everything animates on scroll. The aesthetic tagline is "Turning ideas into digital realities."
 
-The project is intentionally comment-free across every source file (a deliberate house style; see Section 23).
+The project is intentionally comment-free across every source file, apart from the version labels beside the actions in the CI workflow (a deliberate house style; see Section 22).
 
 ---
 
