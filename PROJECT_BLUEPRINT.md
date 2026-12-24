@@ -13,7 +13,7 @@
 
 1. Scaffold a Next.js 16 App-Router + TypeScript project (Section 6).
 2. Install the exact dependencies in Section 2 (`package.json` in the Appendix is authoritative).
-3. Recreate the config files (Section 6, Appendix): `tsconfig.json`, `next.config.ts`, `postcss.config.mjs`, `eslint.config.mjs`, `.prettierrc.json`, `prisma.config.ts`, `jest.config.ts`, `jest.setup.ts`, CI workflow.
+3. Recreate the config files (Section 6, Appendix): `tsconfig.json`, `next.config.ts`, `postcss.config.mjs`, `eslint.config.mjs`, `.prettierrc.json`, `prisma.config.ts`, `jest.config.ts`, `jest.setup.ts`, `.nvmrc`, CI workflow.
 4. Recreate the Prisma schema (Section 7), provision Neon Postgres, `prisma db push`, `prisma db seed`.
 5. Recreate `src/` exactly from the Appendix. The dependency order that avoids forward-references: `lib/` → `hooks/` → `components/primitives` → `components/*` → `app/`.
 6. Recreate `src/app/globals.css` (design system, Section 8 + Appendix).
@@ -42,7 +42,7 @@ The project is intentionally comment-free across every source file (a deliberate
 - **Next.js `16.2.9`**: App Router, Turbopack dev server, React Server Components by default. NOTE: this is a breaking-change-heavy Next major; conventions differ from Next 13 to 15 (see the bundled docs in `node_modules/next/dist/docs/`).
 - **React `19.2.4`** / **react-dom `19.2.4`**.
 - **TypeScript `^5`**, `"strict": true`, `moduleResolution: "bundler"`, path alias `@/* → ./src/*`.
-- **Node 22** in CI; Node ≥20 locally.
+- **Node 22** in CI, at the full version written in `.nvmrc`; locally, use the same version.
 
 **Styling**
 
@@ -84,7 +84,7 @@ The Appendix `package.json` is the authoritative version list. `package-lock.jso
 | **Neon Postgres**                | Primary DB (auth, whitelist, recruiter profiles, consent logs) | A project + database; grab **pooled** (`DATABASE_URL`) and **direct** (`DIRECT_URL`) connection strings |
 | **Resend**                       | Sends the OTP email                                            | API key + a **verified sender domain**; set `RESEND_FROM` to a verified sender                          |
 | **Vercel**                       | Hosting + CI deploy target                                     | Import the GitHub repo; set env vars; optionally attach a custom domain                                 |
-| **GitHub**                       | Source + Actions CI                                            | Repo `Mokhatla-Sifiso/the-foundry`; Actions runs type-check/lint/test/build                             |
+| **GitHub**                       | Source + Actions CI                                            | Repo `Mokhatla-Sifiso/the-foundry`; Actions runs type-check/lint/format/test/build                      |
 | **Custom domain** (optional, v1) | Canonical URLs                                                 | Buy + attach in Vercel; set `NEXT_PUBLIC_SITE_URL`                                                      |
 
 If `RESEND_API_KEY` is missing in **non-production**, the OTP is logged to the server console instead of emailed (a dev convenience; see `src/lib/auth/email.ts`).
@@ -116,9 +116,9 @@ Root:
 
 ```
 the-foundry/
-├─ .github/workflows/ci.yml        GitHub Actions: type-check · lint · test · build
+├─ .github/workflows/ci.yml        GitHub Actions: type-check · lint · format · test · build
 ├─ .env.example                    env template (values placeholder)
-├─ .gitignore .prettierignore .prettierrc.json
+├─ .gitignore .nvmrc .prettierignore .prettierrc.json
 ├─ README.md                       setup + launch checklist
 ├─ eslint.config.mjs  next.config.ts  postcss.config.mjs
 ├─ jest.config.ts  jest.setup.ts   test config + jsdom shims
@@ -587,14 +587,14 @@ Enterprise-grade consent + data-subject rights, tuned for GDPR / CCPA / POPIA.
 
 - **TypeScript strict**, no `any` (narrow `unknown`), **named exports** (no default exports except Next's required page/layout/route defaults), explicit return types on public functions, `Readonly<>`/`as const` for data.
 - **Prettier** (printWidth 100, double quotes, trailing commas, semicolons) is the canonical formatter (`npm run format`).
-- **No comments, anywhere**: every tracked file is comment-free, tool directives included (JSX, JSDoc, line and block comments, CSS, YAML, SQL, Prisma and Markdown HTML comments). `src/__tests__/repo/no-comments.node.test.ts` fails CI if one appears. The knowledge lives in commit messages, PR descriptions and this blueprint instead.
+- **No comments, anywhere**: every tracked file is comment-free, tool directives included (JSX, JSDoc, line and block comments, CSS, YAML, SQL, Prisma and Markdown HTML comments), with one exception: the version label beside each action fixed to a commit in `.github/workflows/ci.yml`. `src/__tests__/repo/no-comments.node.test.ts` fails CI if one appears; in YAML it matches whole-line comments, so it does not see these labels. The knowledge lives in commit messages, PR descriptions and this blueprint instead.
 - **Content/data** is centralised in `lib/constants.ts` (site copy) and the various `lib/**` modules; components stay presentational.
 
 ---
 
 ## 23. CI/CD (`.github/workflows/ci.yml`)
 
-On push/PR to `main`: a single `ci` job (Ubuntu, Node 22, npm cache, 10-min timeout, `concurrency` cancels superseded runs) runs, in order: `npm ci` → `npx tsc --noEmit` → `npm run lint` → `npm run test:coverage` (enforces the lib/hooks gates) → `npm run build`. `permissions: contents: read`.
+On every push to `main` and on every pull request, whatever its target: a single `ci` job (Ubuntu, the Node version in `.nvmrc`, npm cache, 10-min timeout) runs, in order: `npm ci` → `npx tsc --noEmit` → `npm run lint` → `npm run format:check` → `npm run test:coverage` (enforces the lib/hooks gates) → `npm run build`. A newer run cancels an older one on the same pull request; a run on `main` is never cancelled by a newer one. Both actions are fixed to a full commit with a version label, the checkout step leaves no token behind, and the workflow has `permissions: contents: read`.
 
 ---
 
@@ -642,7 +642,7 @@ Useful: `npm run typecheck`, `npm run test`, `npm run test:coverage`, `npm run l
 6. Recreate `src/app/globals.css`, `src/app/recruiter/recruiter.css`, `src/components/legal/legal.css`, `src/components/privacy/consent.css` verbatim (Appendix).
 7. Supply binaries: `public/img/Potrait.png`, `public/cv/*.pdf`, `src/app/favicon.ico`.
 8. Add `__mocks__/*`, `jest.config.ts`, `jest.setup.ts`, `src/__tests__/**`; `npm test` → 102 pass.
-9. Add `.github/workflows/ci.yml` and `README.md`.
+9. Add `.nvmrc`, `.github/workflows/ci.yml` and `README.md`.
 10. Set env, `npm run dev`, verify; deploy to Vercel per Section 24.
 
 ---
@@ -963,6 +963,7 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log
 
+.env
 .env*.local
 .env.development.local
 .env.test.local
@@ -1002,6 +1003,8 @@ desktop.ini
 *.tmp
 *.temp
 .vercel
+
+next-env.d.ts
 ```
 
 ---
@@ -1017,10 +1020,9 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -1033,12 +1035,14 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version-file: ".nvmrc"
           cache: npm
 
       - name: Install dependencies
@@ -1049,6 +1053,9 @@ jobs:
 
       - name: Lint
         run: npm run lint
+
+      - name: Format check
+        run: npm run format:check
 
       - name: Test (with coverage gates)
         run: npm run test:coverage
