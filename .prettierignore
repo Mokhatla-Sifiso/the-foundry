@@ -5,6 +5,5 @@ build
 coverage
 *.lock
 package-lock.json
-public
 .env*
 prisma/migrations
