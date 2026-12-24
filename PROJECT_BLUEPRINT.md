@@ -1007,6 +1007,12 @@ desktop.ini
 next-env.d.ts
 ```
 
+### `.nvmrc`
+
+```
+22.24.0
+```
+
 ---
 
 ## Appendix · CI & docs
