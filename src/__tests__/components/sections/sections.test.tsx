@@ -116,7 +116,7 @@ describe("AISection", () => {
     render(<AISection />);
     expect(screen.getByText("In the workflow")).toBeInTheDocument();
     expect(screen.getByText(/My judgment stayed mine/)).toBeInTheDocument();
-    for (const tool of ["Claude Code", "Codex", "OpenClaw", "Obsidian", "VS Code", "GitHub"]) {
+    for (const tool of ["Claude Code", "Codex", "Obsidian", "VS Code", "GitHub"]) {
       expect(screen.getByText(tool)).toBeInTheDocument();
     }
   });
