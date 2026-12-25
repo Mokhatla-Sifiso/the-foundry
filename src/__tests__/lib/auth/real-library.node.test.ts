@@ -1,0 +1,251 @@
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
+
+type Row = [name: string, at: string, sent: string, status: number, body: unknown];
+
+const LIMIT_MS = 30_000;
+const ADA = "ada@firm.invalid";
+const BEA = "bea@firm.invalid";
+const EVE = "eve@firm.invalid";
+const DOT = ".dot@firm.invalid";
+const LONG = `${"a".repeat(5000)}@firm.invalid`;
+const SENT = { ok: true };
+const NO_MATCH = { message: "That code doesn't match. Try again." };
+const NO_CODE = { message: "Enter the 6-digit code." };
+const NO_ADDRESS = { message: "Enter a valid email address." };
+const WRONG_FIELD = { ...NO_ADDRESS, field: "email" };
+const NOT_SENT = { message: "Could not send code." };
+const INVALID_EMAIL = { message: "Invalid email", code: "INVALID_EMAIL" };
+const GUARD = `require("node:net").Socket.prototype.connect = function () {
+  console.log("the test refused a connection");
+  process.exit(86);
+};`;
+const VISIT = `${GUARD}
+const Module = require("node:module");
+const { readFileSync } = require("node:fs");
+const { resolve } = require("node:path");
+const { ModuleKind, ScriptTarget, transpileModule } = require("typescript");
+Module._extensions[".ts"] = (module, file) =>
+  module._compile(
+    transpileModule(readFileSync(file, "utf8"), {
+      compilerOptions: { module: ModuleKind.CommonJS, target: ScriptTarget.ES2022 },
+    }).outputText,
+    file,
+  );
+const found = Module._resolveFilename;
+Module._resolveFilename = (request, ...rest) =>
+  found(request.startsWith("@/") ? resolve("src", request.slice(2)) : request, ...rest);
+const stand = (request, exports) => {
+  const file = require.resolve(request);
+  require.cache[file] = Object.assign(new Module(file), { exports, loaded: true });
+};
+const store = { user: [], session: [], account: [], verification: [] };
+const profiles = {};
+const jar = new Map();
+let current = new Headers();
+let code = "";
+stand("better-auth/adapters/prisma", {
+  prismaAdapter: () => require("better-auth/adapters/memory").memoryAdapter(store),
+});
+stand(resolve("src/lib/auth/email.ts"), { sendOtpEmail: async (to, otp) => void (code = otp) });
+stand("next/headers", {
+  headers: async () => current,
+  cookies: async () => ({
+    set: (name, value) => (value ? jar.set(name, value) : jar.delete(name)),
+  }),
+});
+stand(resolve("src/lib/db.ts"), {
+  db: {
+    adminWhitelist: {
+      findUnique: async ({ where }) =>
+        where.email === ${JSON.stringify(DOT)} ? { email: where.email, name: "" } : null,
+    },
+    user: {
+      findUnique: async ({ where }) => {
+        const user = store.user.find((row) => row.email === where.email || row.id === where.id);
+        return user ? { ...user, recruiterProfile: profiles[user.id] ?? null } : null;
+      },
+      update: async ({ where, data }) =>
+        Object.assign(store.user.find((row) => row.id === where.id), data),
+    },
+    recruiterProfile: {
+      upsert: async ({ where, create }) =>
+        (profiles[where.userId] = { decision: "pending", ...create }),
+    },
+    consentLog: { create: async () => ({}) },
+    $transaction: (all) => Promise.all(all),
+  },
+});
+(async () => {
+  const answers = [];
+  for (const [at, sent] of JSON.parse(readFileSync(0, "utf8"))) {
+    const text = sent
+      .replace("<code>", code)
+      .replace("<wrong>", code === "000000" ? "111111" : "000000");
+    current = new Headers({
+      cookie: [...jar].map(([name, value]) => name + "=" + encodeURIComponent(value)).join("; "),
+    });
+    if (at.startsWith("/")) {
+      const { GET, POST } = require(resolve("src/app", at.slice(1), "route.ts"));
+      const request = new Request("http://localhost:3000" + at, { method: "POST", body: text });
+      const answer = await (POST ? POST(request) : GET());
+      answers.push([answer.status, await answer.json()]);
+    } else {
+      const { auth } = require(resolve("src/lib/auth/server.ts"));
+      answers.push(
+        await auth.api[at]({ ...JSON.parse(text), headers: current }).then(
+          (value) => [200, value],
+          (error) => [error.statusCode, error.body],
+        ),
+      );
+    }
+  }
+  console.log(JSON.stringify(answers));
+})();`;
+
+const text = (value: unknown): string => JSON.stringify(value);
+const proto = (value: unknown): string => text(value).replace("{", '{"__proto__":{"admin":true},');
+const person = (email: unknown, otp?: unknown): object => ({
+  email,
+  otp,
+  name: "Ada Made-Up",
+  company: "Firm",
+  role: "Tester",
+  url: "firm.invalid",
+  acceptedTerms: true,
+  acceptedPrivacy: true,
+});
+const account = (email: string): object => ({
+  account: expect.objectContaining({
+    email,
+    name: "Ada Made-Up",
+    company: "Firm",
+    role: "Tester",
+    url: "firm.invalid",
+    isAdmin: false,
+  }),
+});
+const flow = (
+  at: string,
+  verified: (email: string) => object,
+  refused: object,
+  noAddress: object,
+): Row[] => [
+  ["a good address", `${at}/start`, text(person(" Ada@Firm.Invalid ")), 200, SENT],
+  ["a wrong code", `${at}/verify`, text(person(ADA, "<wrong>")), 401, NO_MATCH],
+  ["a number for the code", `${at}/verify`, text(person(ADA, 123456)), 400, NO_CODE],
+  ["the good code", `${at}/verify`, text(person(ADA, "<code>")), 200, verified(ADA)],
+  ["a key named __proto__", `${at}/start`, proto(person(BEA)), 200, SENT],
+  ["the good code and that key", `${at}/verify`, proto(person(BEA, "<code>")), 200, verified(BEA)],
+  ["a very long address", `${at}/start`, text(person(LONG)), 200, SENT],
+  ["the good code for it", `${at}/verify`, text(person(LONG, "<code>")), 200, verified(LONG)],
+  ["an address the library refuses", `${at}/start`, text(person(DOT)), 500, refused],
+  ["a number for the address", `${at}/start`, text(person(5)), 400, noAddress],
+];
+const SEND = "sendVerificationOTP";
+const ENTER = "signInEmailOTP";
+const OK = { success: true };
+const NO_OTP = { message: "Invalid OTP", code: "INVALID_OTP" };
+const TYPES = '"email-verification"|"sign-in"|"forget-password"|"change-email"';
+const NO_TYPE = {
+  message: `[body.type] Invalid option: expected one of ${TYPES}`,
+  code: "VALIDATION_ERROR",
+};
+const wrong = (field: string, got: string): object => ({
+  message: `[body.${field}] Invalid input: expected string, received ${got}`,
+  code: "VALIDATION_ERROR",
+});
+const send = (email: unknown, type: unknown = "sign-in"): string => text({ body: { email, type } });
+const enter = (extra: object): string => text({ body: { email: EVE, ...extra } });
+const inside = (body: object): string => `{"body":${proto(body)}}`;
+const eve = expect.objectContaining({ email: EVE, emailVerified: true });
+const ROWS: Row[] = [
+  ...flow("/api/recruiter/signup", account, { message: "Invalid email" }, WRONG_FIELD),
+  ...flow("/api/recruiter/signin", account, NOT_SENT, NO_ADDRESS),
+  ...flow("/api/executive", () => SENT, NOT_SENT, NO_ADDRESS),
+  ...flow("/api/guest", () => SENT, NOT_SENT, NO_ADDRESS),
+  ["a signed-in visitor", "/api/recruiter/session", "", 200, account(LONG)],
+  ["a signed-in visitor", "/api/recruiter/signout", "", 200, SENT],
+  ["a signed-out visitor", "/api/recruiter/session", "", 200, { account: null }],
+  ["no cookie", "getSession", "{}", 200, null],
+  [
+    "no cookie and an odd query",
+    "getSession",
+    text({ query: { disableCookieCache: "x" } }),
+    200,
+    null,
+  ],
+  ["no cookie", "signOut", "{}", 200, OK],
+  ["capitals and a plus", SEND, send("E.V+e@Firm.Invalid"), 200, OK],
+  ["a very long address", SEND, send(LONG), 200, OK],
+  ["a key named __proto__", SEND, inside({ email: BEA, type: "sign-in" }), 200, OK],
+  ["not an address", SEND, send("nope"), 400, INVALID_EMAIL],
+  ["two at signs", SEND, send("a@@firm.invalid"), 400, INVALID_EMAIL],
+  ["a dot first", SEND, send(DOT), 400, INVALID_EMAIL],
+  ["a letter outside ASCII", SEND, send("é@firm.invalid"), 400, INVALID_EMAIL],
+  ["an empty address", SEND, send(""), 400, INVALID_EMAIL],
+  ["a number for the address", SEND, send(5), 400, wrong("email", "number")],
+  ["a missing address", SEND, send(undefined), 400, wrong("email", "undefined")],
+  ["an unknown type", SEND, send(EVE, "other"), 400, NO_TYPE],
+  ["a good address", SEND, send(EVE), 200, OK],
+  ["a wrong code", ENTER, enter({ otp: "<wrong>" }), 400, NO_OTP],
+  ["a number for the code", ENTER, enter({ otp: 123456 }), 400, wrong("otp", "number")],
+  ["a missing code", ENTER, enter({}), 400, wrong("otp", "undefined")],
+  ["a number for the name", ENTER, enter({ otp: "000000", name: 5 }), 400, wrong("name", "number")],
+  [
+    "the good code beside an extra key and __proto__",
+    ENTER,
+    inside({ email: EVE, otp: "<code>", extra: "x" }),
+    200,
+    { token: expect.any(String), user: eve },
+  ],
+  [
+    "the cookie of that visitor",
+    "getSession",
+    "{}",
+    200,
+    { session: expect.any(Object), user: eve },
+  ],
+  ["the cookie of that visitor", "signOut", "{}", 200, OK],
+  ["no cookie after signing out", "getSession", "{}", 200, null],
+];
+
+const visit = (script: string, steps: unknown): SpawnSyncReturns<string> =>
+  spawnSync(process.execPath, ["-e", script], {
+    input: JSON.stringify(steps),
+    env: { NODE_ENV: "test", PATH: process.env.PATH },
+    encoding: "utf8",
+    timeout: LIMIT_MS,
+    killSignal: "SIGKILL",
+  });
+
+describe("the sign-in library as the site calls it, in one visit and in this order", () => {
+  let result: SpawnSyncReturns<string>;
+  let answers: unknown[] = [];
+
+  beforeAll(() => {
+    result = visit(
+      VISIT,
+      ROWS.map(([, at, sent]) => [at, sent]),
+    );
+    if (result.status === 0) answers = JSON.parse(result.stdout.trim().split("\n").pop() ?? "[]");
+  }, 2 * LIMIT_MS);
+
+  it("ends by itself, opens no connection and answers every step", () => {
+    expect(result.error).toBeUndefined();
+    expect(result).toMatchObject({ status: 0, signal: null });
+    expect(answers).toHaveLength(ROWS.length);
+  });
+
+  it.each(
+    ROWS.map(([name, at, , ...answer], index) => ({ title: `${name} at ${at}`, index, answer })),
+  )("$title", ({ index, answer }) => {
+    expect(answers[index]).toEqual(answer);
+  });
+
+  it("is refused any connection by the test", () => {
+    expect(visit(`${GUARD}\nfetch("http://127.0.0.1:2");`, [])).toMatchObject({
+      status: 86,
+      signal: null,
+    });
+  });
+});
