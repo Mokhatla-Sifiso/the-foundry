@@ -52,7 +52,7 @@ it works in production:
    `/api/updates/purge`, which deletes sign-ups left unconfirmed for 7 days, as the privacy
    policy promises.
 3. Check that `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (or the `KV_REST_API_*`
-   pair) are set, or the sign-up form is not rate limited.
+   pair) are set, or the forms fall back to a weaker limit kept in server memory.
 
 ## Recruiter auth setup
 
