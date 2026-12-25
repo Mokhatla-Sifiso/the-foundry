@@ -425,6 +425,16 @@ describe("rate-limit", () => {
         expect(held()).toEqual([`otp-send:${OTHER}`, `contact:${ADDRESS}`]);
       });
 
+      it("removes a key past its time at a check that is itself refused", async () => {
+        const rateLimit = await inProduction("no-credentials");
+        await rateLimit("otp-send", EMAIL);
+        pause(1);
+        await check(rateLimit, "otp-send", OTHER, 5);
+        pause(9);
+        await expect(rateLimit("otp-send", OTHER)).resolves.toBe(false);
+        expect(held()).toEqual([`otp-send:${OTHER}`]);
+      });
+
       it("removes a key left from an outage at the first check the store answers, and gives the store's answer", async () => {
         const rateLimit = await inProduction(
           "store",
