@@ -57,13 +57,33 @@ function getLimiter(kind: Kind): Ratelimit | null {
 }
 
 const MEMORY_MAX_KEYS = 5000;
-const memory = new Map<string, number[]>();
+const memory = new Map<string, { attempts: number[]; expiresAt: number }>();
+let nextSweep: ReturnType<typeof setTimeout> | undefined;
+
+function forgetExpired(): void {
+  const now = Date.now();
+  for (const [key, { expiresAt }] of memory) {
+    if (expiresAt <= now) memory.delete(key);
+  }
+}
+
+function scheduleSweep(): void {
+  if (nextSweep !== undefined || memory.size === 0) return;
+  const due = Math.min(...Array.from(memory.values(), ({ expiresAt }) => expiresAt));
+  nextSweep = setTimeout(() => {
+    nextSweep = undefined;
+    forgetExpired();
+    scheduleSweep();
+  }, due - Date.now());
+  if (typeof nextSweep === "object") nextSweep.unref();
+}
 
 function memoryAllows(kind: Kind, identifier: string): boolean {
   const { limit, minutes } = POLICY[kind];
   const key = `${kind}:${identifier}`;
   const now = Date.now();
-  const recent = (memory.get(key) ?? []).filter((at) => at > now - minutes * 60_000);
+  const windowMs = minutes * 60_000;
+  const recent = (memory.get(key)?.attempts ?? []).filter((at) => at > now - windowMs);
   const allowed = recent.length < limit;
   if (allowed) recent.push(now);
   memory.delete(key);
@@ -71,11 +91,13 @@ function memoryAllows(kind: Kind, identifier: string): boolean {
     const oldest = memory.keys().next().value;
     if (oldest !== undefined) memory.delete(oldest);
   }
-  memory.set(key, recent);
+  memory.set(key, { attempts: recent, expiresAt: Math.max(...recent) + windowMs });
+  scheduleSweep();
   return allowed;
 }
 
 export async function rateLimit(kind: Kind, identifier: string): Promise<boolean> {
+  forgetExpired();
   let cause: string;
   try {
     const limiter = getLimiter(kind);
