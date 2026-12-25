@@ -33,6 +33,8 @@ const entry = (name: string, version: string, more: Entry = {}): Entry => ({
   ...more,
 });
 const BETA = entry("beta", "1.1.0", { dependencies: { gamma: "^1.0.0" } });
+const EPSILON = entry("epsilon", "1.0.0", { peer: true });
+const ZETA = entry("zeta", "2.0.0", { peerDependencies: { eta: "^1.0.0" } });
 const PROJECT = {
   name: "check-out",
   version: "1.0.0",
@@ -206,11 +208,34 @@ describe("production audit", () => {
           "node_modules/alpha": entry("alpha", "1.0.0", {
             peerDependencies: { gamma: "^1.0.0", epsilon: "^1.0.0" },
           }),
-          "node_modules/epsilon": entry("epsilon", "1.0.0", { peer: true }),
+          "node_modules/epsilon": EPSILON,
+        },
+      },
+    ],
+    [
+      "lacks a companion that a package further down needs",
+      {
+        real: {
+          "node_modules/gamma": entry("gamma", "1.2.0", {
+            peerDependencies: { epsilon: "^1.0.0" },
+          }),
+          "node_modules/epsilon": EPSILON,
         },
       },
     ],
   ])("fails when the cut-down lock file %s", (_, scene) => {
     expect(audit(scene)).toMatchObject({ passed: false });
+  });
+
+  it.each([
+    ["beside it in its parent's own folder", true, "node_modules/beta/node_modules"],
+    ["at the top", true, "node_modules"],
+    ["only in the folder of another package", false, "node_modules/alpha/node_modules"],
+  ])("with a nested package whose companion is %s: passes %j", (_, passes, folder) => {
+    const nested = {
+      "node_modules/beta/node_modules/zeta": ZETA,
+      [`${folder}/eta`]: entry("eta", "1.0.0"),
+    };
+    expect(audit({ real: nested, put: nested })).toMatchObject({ passed: passes });
   });
 });
