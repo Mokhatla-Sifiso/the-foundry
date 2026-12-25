@@ -13,7 +13,7 @@
 
 1. Scaffold a Next.js 16 App-Router + TypeScript project (Section 6).
 2. Install the exact dependencies in Section 2 (`package.json` in the Appendix is authoritative).
-3. Recreate the config files (Section 6, Appendix): `tsconfig.json`, `next.config.ts`, `postcss.config.mjs`, `eslint.config.mjs`, `.prettierrc.json`, `prisma.config.ts`, `jest.config.ts`, `jest.setup.ts`, `.nvmrc`, CI workflow.
+3. Recreate the config files (Section 6, Appendix): `tsconfig.json`, `next.config.ts`, `postcss.config.mjs`, `eslint.config.mjs`, `.prettierrc.json`, `prisma.config.ts`, `jest.config.ts`, `jest.setup.ts`, `.nvmrc`, CI workflows.
 4. Recreate the Prisma schema (Section 7), provision Neon Postgres, `prisma db push`, `prisma db seed`.
 5. Recreate `src/` exactly from the Appendix. The dependency order that avoids forward-references: `lib/` → `hooks/` → `components/primitives` → `components/*` → `app/`.
 6. Recreate `src/app/globals.css` (design system, Section 8 + Appendix).
@@ -31,7 +31,7 @@ A one-person portfolio site with an unusually engineered feel, plus a **real, da
 
 Design language: cool, glassy, near-monochrome with a single signature accent: **"candy" blue `#b2d5e5`** on an **onyx `#020202`** / soft-ice `#e9f1f5` base. Light and dark themes. Everything animates on scroll. The aesthetic tagline is "Turning ideas into digital realities."
 
-The project is intentionally comment-free across every source file, apart from the version labels beside the actions in the CI workflow (a deliberate house style; see Section 22).
+The project is intentionally comment-free across every source file, apart from the version labels beside the actions in the CI workflows (a deliberate house style; see Section 22).
 
 ---
 
@@ -117,6 +117,7 @@ Root:
 ```
 the-foundry/
 ├─ .github/workflows/ci.yml        GitHub Actions: type-check · lint · format · test · build
+├─ .github/workflows/secret-scan.yml  called by ci.yml: reads the commits of a change for secrets
 ├─ .env.example                    env template (values placeholder)
 ├─ .gitignore .nvmrc .prettierignore .prettierrc.json
 ├─ README.md                       setup + launch checklist
@@ -591,14 +592,16 @@ Enterprise-grade consent + data-subject rights, tuned for GDPR / CCPA / POPIA.
 
 - **TypeScript strict**, no `any` (narrow `unknown`), **named exports** (no default exports except Next's required page/layout/route defaults), explicit return types on public functions, `Readonly<>`/`as const` for data.
 - **Prettier** (printWidth 100, double quotes, trailing commas, semicolons) is the canonical formatter (`npm run format`).
-- **No comments, anywhere**: every tracked file is comment-free, tool directives included (JSX, JSDoc, line and block comments, CSS, YAML, SQL, Prisma and Markdown HTML comments), with one exception: the version label beside each action fixed to a commit in `.github/workflows/ci.yml`. `src/__tests__/repo/no-comments.node.test.ts` fails CI if one appears; in YAML it matches whole-line comments, so it does not see these labels. The knowledge lives in commit messages, PR descriptions and this blueprint instead.
+- **No comments, anywhere**: every tracked file is comment-free, tool directives included (JSX, JSDoc, line and block comments, CSS, YAML, SQL, Prisma and Markdown HTML comments), with one exception: the version label beside each action fixed to a commit in the two files under `.github/workflows`. `src/__tests__/repo/no-comments.node.test.ts` fails CI if one appears; in YAML it matches whole-line comments, so it does not see these labels. The knowledge lives in commit messages, PR descriptions and this blueprint instead.
 - **Content/data** is centralised in `lib/constants.ts` (site copy) and the various `lib/**` modules; components stay presentational.
 
 ---
 
 ## 23. CI/CD (`.github/workflows/ci.yml`)
 
-On every push to `main` and on every pull request, whatever its target: a single `ci` job (Ubuntu, the Node version in `.nvmrc`, npm cache, 10-min timeout) runs, in order: `npm ci` → `npx tsc --noEmit` → `npm run lint` → `npm run format:check` → `npm run test:coverage` (enforces the lib/hooks gates) → `npm run build`. A newer run cancels an older one on the same pull request; a run on `main` is never cancelled by a newer one. Both actions are fixed to a full commit with a version label, the checkout step leaves no token behind, and the workflow has `permissions: contents: read`.
+On every push to `main` and on every pull request, whatever its target, two jobs run. The `ci` job (Ubuntu, the Node version in `.nvmrc`, npm cache, 10-min timeout) runs, in order: `npm ci` → `npx tsc --noEmit` → `npm run lint` → `npm run format:check` → `npm run test:coverage` (enforces the lib/hooks gates) → `npm run build`. The `secret-scan` job calls `.github/workflows/secret-scan.yml`. A newer run cancels an older one on the same pull request; a run on `main` is never cancelled by a newer one. Every action in both files is fixed to a full commit with a version label, each checkout step leaves no token behind, and both workflows have `permissions: contents: read`.
+
+The secret scan reads the text files of each change, in its commits and only those: a pull request from its base to its head, a push to `main` from the commit before it to the new one. It prints how many commits it reads and fails on none, on a finding, and on a scan that does not finish. It fetches gitleaks 8.30.1 on the runner and checks it against a fixed checksum before unpacking. It runs with the scanner's built-in rules only: a `.gitleaks.toml`, a `.gitleaksignore` or a `.gitattributes` anywhere in the repository, or the variables `GITLEAKS_CONFIG` and `GITLEAKS_CONFIG_TOML`, fail the job, because each could hide a line from the scan. Before it reads the change, each run proves on a throwaway repository that those rules catch a made-up key: in the last commit, in an earlier commit taken out again, typed in while making a merge commit, and in that repository's whole history, while the same history without the key passes. The made-up key is joined from two halves while the job runs, so no file holds it whole. The log names rule, file, line and commit of a finding, never the value. Not read for secrets: the paths the built-in list skips (among them `package-lock.json`, `node_modules`, pictures, fonts, PDF and office files), any other file git treats as binary, commit messages and the text of pull requests. The history of the project as a whole is not scanned by this job.
 
 ---
 
@@ -646,7 +649,7 @@ Useful: `npm run typecheck`, `npm run test`, `npm run test:coverage`, `npm run l
 6. Recreate `src/app/globals.css`, `src/app/recruiter/recruiter.css`, `src/components/legal/legal.css`, `src/components/privacy/consent.css` verbatim (Appendix).
 7. Supply binaries: `public/img/Potrait.png`, `public/cv/*.pdf`, `src/app/favicon.ico`; copy `src/app/fonts/*.woff2` and `src/app/fonts/OFL.txt` as they are.
 8. Add `__mocks__/*`, `jest.config.ts`, `jest.setup.ts`, `src/__tests__/**`; `npm test` → 102 pass.
-9. Add `.nvmrc`, `.github/workflows/ci.yml` and `README.md`.
+9. Add `.nvmrc`, `.github/workflows/ci.yml`, `.github/workflows/secret-scan.yml` and `README.md`.
 10. Set env, `npm run dev`, verify; deploy to Vercel per Section 24.
 
 ---
@@ -1071,6 +1074,194 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  secret-scan:
+    name: Secret scan
+    uses: ./.github/workflows/secret-scan.yml
+    permissions:
+      contents: read
+```
+
+### `.github/workflows/secret-scan.yml`
+
+```yaml
+name: Secret scan
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: Scan the commits of the change
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    env:
+      SCANNER_VERSION: "8.30.1"
+      SCANNER_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+    steps:
+      - name: Check out the whole history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch the scanner and check it against its checksum
+        run: |
+          work="${RUNNER_TEMP}/secret-scan"
+          archive="gitleaks_${SCANNER_VERSION}_linux_x64.tar.gz"
+          mkdir -p "${work}/bin"
+          curl --fail --silent --show-error --location --proto "=https" --proto-redir "=https" \
+            --retry 3 --max-time 120 --output "${work}/${archive}" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${SCANNER_VERSION}/${archive}"
+          echo "${SCANNER_SHA256}  ${work}/${archive}" | sha256sum --check
+          tar -xzf "${work}/${archive}" -C "${work}/bin" gitleaks
+          "${work}/bin/gitleaks" version
+
+      - name: Refuse any file or setting that could hide a line from the scan
+        run: |
+          names=(-name .gitleaks.toml -o -name .gitleaksignore -o -name .gitattributes)
+          found="$(find . -path ./.git -prune -o \( "${names[@]}" \) -print)"
+          if [ -n "${found}" ] || [ -n "${GITLEAKS_CONFIG:-}" ] || [ -n "${GITLEAKS_CONFIG_TOML:-}" ]; then
+            echo "Settings for the scanner or a .gitattributes file are present. Either could hide a line."
+            exit 1
+          fi
+          echo "No settings, no ignore file and no .gitattributes: the scanner runs with its built-in rules."
+
+      - name: Prove that the scanner bites
+        run: |
+          work="${RUNNER_TEMP}/secret-scan"
+          first_half="ghp_MadeUpToProveAScan"
+          second_half="BitesOpensNothing0"
+          merges="--full-history --diff-merges=first-parent"
+
+          build() {
+            local repo="$1" line="$2"
+            local g=(git -C "${repo}" -c user.name=proof -c user.email=proof@example.invalid)
+            git init --quiet --initial-branch=main "${repo}"
+            echo "first" > "${repo}/notes.txt"
+            "${g[@]}" add notes.txt
+            "${g[@]}" commit --quiet --no-gpg-sign -m "start"
+            "${g[@]}" tag start
+            printf '%s\n' "${line}" >> "${repo}/notes.txt"
+            "${g[@]}" commit --quiet --no-gpg-sign -am "add a line"
+            "${g[@]}" tag added
+            echo "first" > "${repo}/notes.txt"
+            "${g[@]}" commit --quiet --no-gpg-sign -am "take the line out"
+            "${g[@]}" tag removed
+            "${g[@]}" switch --quiet -c side
+            echo "side" > "${repo}/side.txt"
+            "${g[@]}" add side.txt
+            "${g[@]}" commit --quiet --no-gpg-sign -m "side work"
+            "${g[@]}" switch --quiet main
+            echo "more" > "${repo}/more.txt"
+            "${g[@]}" add more.txt
+            "${g[@]}" commit --quiet --no-gpg-sign -m "more work"
+            "${g[@]}" tag before-merge
+            "${g[@]}" merge --quiet --no-ff --no-commit side
+            printf '%s\n' "${line}" > "${repo}/merged.txt"
+            "${g[@]}" add merged.txt
+            "${g[@]}" commit --quiet --no-gpg-sign -m "merge side"
+          }
+
+          expect() {
+            local label="$1" want="$2" repo="$3" commits="$4"
+            local report="${work}/proof-report.json" code=0
+            "${work}/bin/gitleaks" git --log-opts "${merges} ${commits}" \
+              --redact=100 --no-banner --ignore-gitleaks-allow --exit-code 3 \
+              --report-format json --report-path "${report}" "${repo}" || code=$?
+            if [ "${code}" -ne "${want}" ]; then
+              echo "Proof failed, ${label}: the scanner answered ${code}, expected ${want}."
+              exit 1
+            fi
+            if [ "${want}" -eq 3 ]; then
+              if ! jq -e 'any(.[]; .RuleID == "github-pat")' "${report}" > /dev/null; then
+                echo "Proof failed, ${label}: the built-in rule github-pat did not report it."
+                exit 1
+              fi
+              echo "Proof passed, ${label}: found by the built-in rule github-pat."
+            else
+              echo "Proof passed, ${label}: nothing found."
+            fi
+          }
+
+          build "${work}/proof-with" "${first_half}${second_half}"
+          build "${work}/proof-without" "nothing to find here"
+
+          expect "in the last commit" 3 "${work}/proof-with" "start..added"
+          expect "in an earlier commit, taken out in the next" 3 "${work}/proof-with" "start..removed"
+          expect "typed in while making a merge commit" 3 "${work}/proof-with" "before-merge..main"
+          expect "in the whole history" 3 "${work}/proof-with" "--all"
+          expect "the same history without it" 0 "${work}/proof-without" "--all"
+
+      - name: Choose the commits of the change and count them
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PULL_BASE: ${{ github.event.pull_request.base.sha }}
+          PULL_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        run: |
+          case "${EVENT_NAME}" in
+            pull_request)
+              from="${PULL_BASE}"
+              to="${PULL_HEAD}"
+              ;;
+            push)
+              from="${PUSH_BEFORE}"
+              to="${PUSH_AFTER}"
+              ;;
+            *)
+              echo "The scan does not know what to read for the event ${EVENT_NAME}."
+              exit 1
+              ;;
+          esac
+          for commit in "${from}" "${to}"; do
+            if ! [[ "${commit}" =~ ^[0-9a-f]{40}$ ]] || [[ "${commit}" =~ ^0+$ ]]; then
+              echo "The event names no commit to read from or to. Nothing is guessed."
+              exit 1
+            fi
+            if ! git cat-file -e "${commit}^{commit}" 2> /dev/null; then
+              echo "The commit ${commit} is not in the check-out. Nothing is guessed."
+              exit 1
+            fi
+          done
+          count="$(git rev-list --count "${from}..${to}")"
+          echo "Commits to read: ${count} (${from}..${to})"
+          if [ "${count}" -lt 1 ]; then
+            echo "No commit to read."
+            exit 1
+          fi
+          echo "SCAN_COMMITS=${from}..${to}" >> "${GITHUB_ENV}"
+
+      - name: Scan the commits of the change
+        run: |
+          work="${RUNNER_TEMP}/secret-scan"
+          report="${work}/report.json"
+          code=0
+          "${work}/bin/gitleaks" git \
+            --log-opts "--full-history --diff-merges=first-parent ${SCAN_COMMITS}" \
+            --redact=100 --no-banner --ignore-gitleaks-allow --exit-code 3 \
+            --report-format json --report-path "${report}" . || code=$?
+          case "${code}" in
+            0)
+              echo "Nothing found in the commits of the change."
+              ;;
+            3)
+              jq -r '.[] | "Found: rule \(.RuleID), file \(.File | @json), line \(.StartLine), commit \(.Commit)"' "${report}"
+              echo "The scan found what looks like a secret. Treat it as public and replace it first."
+              exit 1
+              ;;
+            *)
+              echo "The scan did not finish: the scanner answered ${code}."
+              exit 1
+              ;;
+          esac
 ```
 
 ### `README.md`
