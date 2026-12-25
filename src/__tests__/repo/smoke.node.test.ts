@@ -211,6 +211,7 @@ describe("smoke test after a deployment", () => {
     ["is unknown", version("unknown")],
     ["has 39 characters", version(OTHER.slice(1))],
     ["is the expected one with a status that is not ok", version(COMMIT, "error")],
+    ["is another one with a status that is not ok", version(OTHER, "error")],
     ["is not JSON", { headers: NINE, body: OTHER }],
     ["comes with status 500", { ...version(COMMIT), status: 500 }],
     ["comes with status 404", { status: 404, headers: NINE }],
@@ -226,6 +227,7 @@ describe("smoke test after a deployment", () => {
     ...rows("/", faults(GATE)),
     ...rows("/privacy", faults(GATE)),
     ...rows("/legal/privacy", faults(FORM)),
+    ...["/", "/privacy"].flatMap((where) => rows(where, [["shows no form", turn(GATE, "")]])),
     ...rows("/api/version", lacks),
   ])("fails with one FAILED line, asking each address once, when %s", async (_, where, change) => {
     const use = sound();
