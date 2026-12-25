@@ -7,6 +7,7 @@ import path from "node:path";
 type Entry = Record<string, unknown>;
 type Scene = {
   advisories?: Record<string, string>;
+  real?: Record<string, Entry>;
   unreachable?: boolean;
   put?: Record<string, Entry>;
   drop?: string[];
@@ -98,7 +99,12 @@ function audit(scene: Scene): { passed: boolean; output: string; calls: string[]
   const scenePath = `${dir}.scene.json`;
   mkdirSync(dir);
   writeFileSync(path.join(dir, "package.json"), JSON.stringify(PROJECT, null, 2));
-  const lock = { name: "check-out", version: "1.0.0", lockfileVersion: 3, packages: PACKAGES };
+  const lock = {
+    name: "check-out",
+    version: "1.0.0",
+    lockfileVersion: 3,
+    packages: { ...PACKAGES, ...scene.real },
+  };
   writeFileSync(path.join(dir, "package-lock.json"), JSON.stringify(lock, null, 2));
   writeFileSync(scenePath, JSON.stringify({ advisories: KNOWN, ...scene }));
   writeFileSync(`${scenePath}.calls`, "");
@@ -108,7 +114,9 @@ function audit(scene: Scene): { passed: boolean; output: string; calls: string[]
     cwd: dir,
     env: { NODE_ENV: "test", PATH: `${BIN}${path.delimiter}${process.env.PATH}`, SCENE: scenePath },
     encoding: "utf8",
+    timeout: 20_000,
   });
+  if (result.error) throw result.error;
   const calls = readFileSync(`${scenePath}.calls`, "utf8").split("\n").filter(Boolean);
   return {
     passed: result.status === 0,
@@ -191,7 +199,17 @@ describe("production audit", () => {
       { put: { "node_modules/extra": entry("extra", "1.0.0") } },
     ],
     ["lacks a name under dependencies", { drop: ["node_modules/beta"] }],
-    ["lacks a companion that is not optional", { drop: ["node_modules/gamma"] }],
+    [
+      "lacks a companion that is not optional and that the real lock file holds only as a companion",
+      {
+        real: {
+          "node_modules/alpha": entry("alpha", "1.0.0", {
+            peerDependencies: { gamma: "^1.0.0", epsilon: "^1.0.0" },
+          }),
+          "node_modules/epsilon": entry("epsilon", "1.0.0", { peer: true }),
+        },
+      },
+    ],
   ])("fails when the cut-down lock file %s", (_, scene) => {
     expect(audit(scene)).toMatchObject({ passed: false });
   });
