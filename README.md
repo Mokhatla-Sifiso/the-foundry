@@ -27,11 +27,18 @@ commit. Each check refuses a change when:
 - **Pull request shape:** the title is not a conventional one, or the pull request changes more than
   400 lines. `package-lock.json` is not counted.
 - **Dependency audit:** a package the live site needs has a known advisory rated high or critical.
-- **Secret scan:** a secret is found in the commits of the change.
+- **Secret scan** (`.github/workflows/secret-scan.yml`, called by `ci.yml`): something that looks
+  like a secret is found in the text files of the commits of the change. Before it reads them,
+  every run proves that the scanner, with its built-in rules, catches a made-up key in the form of
+  a GitHub token; a run that cannot prove it is refused as well.
 
-A second secret scan reads the whole history on a schedule. Dependabot opens pull requests for
-package and GitHub Actions updates once a week; each goes through the same checks as any other
-change.
+The secret scan reads the text files of new changes. It does not read `package-lock.json`,
+`node_modules`, pictures, fonts, PDF and office files, any other file git treats as binary, commit
+messages or the text of pull requests. The history of the project as a whole is not scanned. For a
+finding, the log names the rule, file, line and commit, and leaves out the value found in the file.
+
+Dependabot opens pull requests for package and GitHub Actions updates once a week; each goes
+through the same checks as any other change.
 
 ## How a change reaches the live site
 

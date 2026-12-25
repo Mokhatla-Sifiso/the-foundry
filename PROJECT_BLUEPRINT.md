@@ -601,7 +601,7 @@ Enterprise-grade consent + data-subject rights, tuned for GDPR / CCPA / POPIA.
 
 On every push to `main` and on every pull request, whatever its target, two jobs run. The `ci` job (Ubuntu, the Node version in `.nvmrc`, npm cache, 10-min timeout) runs, in order: `npm ci` → `npx tsc --noEmit` → `npm run lint` → `npm run format:check` → `npm run test:coverage` (enforces the lib/hooks gates) → `npm run build`. The `secret-scan` job calls `.github/workflows/secret-scan.yml`. A newer run cancels an older one on the same pull request; a run on `main` is never cancelled by a newer one. Every action in both files is fixed to a full commit with a version label, each checkout step leaves no token behind, and both workflows have `permissions: contents: read`.
 
-The secret scan reads the text files of each change, in its commits and only those: a pull request from its base to its head, a push to `main` from the commit before it to the new one. It prints how many commits it reads and fails on none, on a finding, and on a scan that does not finish. It fetches gitleaks 8.30.1 on the runner and checks it against a fixed checksum before unpacking. It runs with the scanner's built-in rules only: a `.gitleaks.toml`, a `.gitleaksignore` or a `.gitattributes` anywhere in the repository, or the variables `GITLEAKS_CONFIG` and `GITLEAKS_CONFIG_TOML`, fail the job, because each could hide a line from the scan. Before it reads the change, each run proves on a throwaway repository that those rules catch a made-up key: in the last commit, in an earlier commit taken out again, typed in while making a merge commit, and in that repository's whole history, while the same history without the key passes. The made-up key is joined from two halves while the job runs, so no file holds it whole. The log names rule, file, line and commit of a finding, never the value. Not read for secrets: the paths the built-in list skips (among them `package-lock.json`, `node_modules`, pictures, fonts, PDF and office files), any other file git treats as binary, commit messages and the text of pull requests. The history of the project as a whole is not scanned by this job.
+The secret scan reads the text files of each change, in its commits and only those: a pull request from its base to its head, a push to `main` from the commit before it to the new one. It prints how many commits it reads and fails on none, on a finding, and on a scan that does not finish. It fetches gitleaks 8.30.1 on the runner and checks it against a fixed checksum before unpacking. It runs with the scanner's built-in rules only: a `.gitleaks.toml`, a `.gitleaksignore` or a `.gitattributes` anywhere in the repository, or the variables `GITLEAKS_CONFIG` and `GITLEAKS_CONFIG_TOML`, fail the job, because each could hide a line from the scan. Before it reads the change, each run proves on a throwaway repository that the scanner, with those rules, catches a made-up key in the form of a GitHub token: in the last commit, in an earlier commit taken out again, typed in while making a merge commit, and in that repository's whole history, while the same history without the key passes. The made-up key is joined from two halves while the job runs, so no file holds it whole. For a finding, the log names the rule, file, line and commit, and leaves out the value found in the file; a key placed in the name of a file would show. Not read for secrets: the paths the built-in list skips (among them `package-lock.json`, `node_modules`, pictures, fonts, PDF and office files), any other file git treats as binary, commit messages and the text of pull requests. The history of the project as a whole is not scanned by this job.
 
 ---
 
@@ -1296,11 +1296,18 @@ commit. Each check refuses a change when:
 - **Pull request shape:** the title is not a conventional one, or the pull request changes more than
   400 lines. `package-lock.json` is not counted.
 - **Dependency audit:** a package the live site needs has a known advisory rated high or critical.
-- **Secret scan:** a secret is found in the commits of the change.
+- **Secret scan** (`.github/workflows/secret-scan.yml`, called by `ci.yml`): something that looks
+  like a secret is found in the text files of the commits of the change. Before it reads them,
+  every run proves that the scanner, with its built-in rules, catches a made-up key in the form of
+  a GitHub token; a run that cannot prove it is refused as well.
 
-A second secret scan reads the whole history on a schedule. Dependabot opens pull requests for
-package and GitHub Actions updates once a week; each goes through the same checks as any other
-change.
+The secret scan reads the text files of new changes. It does not read `package-lock.json`,
+`node_modules`, pictures, fonts, PDF and office files, any other file git treats as binary, commit
+messages or the text of pull requests. The history of the project as a whole is not scanned. For a
+finding, the log names the rule, file, line and commit, and leaves out the value found in the file.
+
+Dependabot opens pull requests for package and GitHub Actions updates once a week; each goes
+through the same checks as any other change.
 
 ## How a change reaches the live site
 
