@@ -17,7 +17,7 @@ const BLOCKING = ["high", "critical"];
 const ROOM = process.env.RUNNER_TEMP || tmpdir();
 
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
-const printable = (text) => String(text).replace(/\p{Cc}|::/gu, "?");
+const printable = (text) => String(text).replace(/\p{Cc}|::|##\[/gu, "?");
 const printableLines = (text) =>
   String(text)
     .split(/\r\n|\r|\n/)
