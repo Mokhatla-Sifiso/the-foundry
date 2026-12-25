@@ -17,7 +17,12 @@ const BLOCKING = ["high", "critical"];
 const ROOM = process.env.RUNNER_TEMP || tmpdir();
 
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
-const printable = (text) => String(text).replace(/\p{Cc}/gu, "?");
+const printable = (text) => String(text).replace(/\p{Cc}|::/gu, "?");
+const printableLines = (text) =>
+  String(text)
+    .split(/\r\n|\r|\n/)
+    .map(printable)
+    .join("\n");
 
 function folderWith(manifest, lock) {
   const folder = mkdtempSync(path.join(ROOM, "production-audit-"));
@@ -84,16 +89,16 @@ function cutDownProblems(project, real, kept) {
       ([key, { version, integrity }]) =>
         real[key]?.version !== version || real[key]?.integrity !== integrity,
     )
-    .map(([key]) => `${key} is not as in package-lock.json.`);
+    .map(([key]) => `${printable(key)} is not as in package-lock.json.`);
   const absent = Object.keys(project.dependencies ?? {})
     .filter((name) => !kept[`node_modules/${name}`])
-    .map((name) => `${name} is under dependencies and is not in the list.`);
+    .map((name) => `${printable(name)} is under dependencies and is not in the list.`);
   const companions = Object.entries(kept)
     .filter(([key]) => key !== "")
     .flatMap(([key, { peerDependencies = {}, peerDependenciesMeta = {} }]) =>
       Object.keys(peerDependencies)
         .filter((name) => !peerDependenciesMeta[name]?.optional && !isThere(kept, key, name))
-        .map((name) => `${key} needs ${name}, which is not in the list.`),
+        .map((name) => `${printable(key)} needs ${printable(name)}, which is not in the list.`),
     );
   return [...altered, ...absent, ...companions];
 }
@@ -101,6 +106,9 @@ function cutDownProblems(project, real, kept) {
 function shippedList() {
   const project = readJson("package.json");
   delete project.devDependencies;
+  if (project.peerDependencies) {
+    throw new Error("package.json has peerDependencies, which this audit does not cover.");
+  }
   const lock = readJson("package-lock.json");
   const folder = folderWith(project, lock);
   const { status, stdout, stderr } = npm(folder, CUT_DOWN);
@@ -130,6 +138,6 @@ try {
     throw new Error("The shipped packages did not pass the audit.");
   }
 } catch (error) {
-  console.error(error.message);
+  console.error(printableLines(error.message));
   process.exitCode = 1;
 }
