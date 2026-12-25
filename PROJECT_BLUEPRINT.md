@@ -257,7 +257,7 @@ App Router, RSC-by-default. Client components are explicitly `"use client"` (all
 - **Full metadata** (`export const metadata`): `metadataBase` from `SITE_URL`; title default `"Mzwakhe Mokhatla, Software Engineer"` with template `%s · Mzwakhe Mokhatla`; a long SEO description; a `keywords` array; `authors/creator/publisher/applicationName`; `category:"technology"`; `alternates.canonical:"/"`; **OpenGraph** (type website, `en_ZA`, portrait 1200×630) and **Twitter** (`summary_large_image`); `robots` (index/follow + googleBot `max-image-preview:large`, `max-snippet:-1`); `icons.apple: SITE.portrait`.
 - **Viewport** (`export const viewport`): `themeColor` per color scheme (`#e9f1f5` light / `#020202` dark), `width:device-width`, `initialScale:1`.
 - **`StructuredData()`** injects two JSON-LD `<script type="application/ld+json">` blocks: a **Person** (name, url, image, email, telephone, jobTitle, description, PostalAddress Pretoria/South Africa, `worksFor` MTN + Accenture, `knowsAbout` skill list) and a **WebSite**.
-- **`RootLayout`** renders `<html lang="en" className={onest.variable} suppressHydrationWarning>` → `<head>` with `<ThemeScript />` + `<StructuredData />` → `<body>` with the `#loader` markup, `<Loader />`, `<ConsentProvider>{children}<ConsentBanner /></ConsentProvider>`, and `<Toaster />`.
+- **`RootLayout`** renders `<html lang="en" className={onest.variable} data-scroll-behavior="smooth" suppressHydrationWarning>` → `<head>` with `<ThemeScript />` + `<StructuredData />` → `<body>` with the `#loader` markup, `<Loader />`, `<ConsentProvider>{children}<ConsentBanner /></ConsentProvider>`, and `<Toaster />`.
 - **`suppressHydrationWarning` on `<html>` is load-bearing** (see Section 11): the pre-hydration `ThemeScript` sets `data-theme` on `<html>`, which React's SSR output doesn't contain; without the suppress, React throws a hydration mismatch that cascades into an `insertBefore` NotFoundError.
 
 ---
@@ -8855,7 +8855,12 @@ type RootLayoutProps = Readonly<{
 
 export default function RootLayout({ children }: RootLayoutProps): React.ReactElement {
   return (
-    <html lang="en" className={onest.variable} suppressHydrationWarning>
+    <html
+      lang="en"
+      className={onest.variable}
+      data-scroll-behavior="smooth"
+      suppressHydrationWarning
+    >
       <head>
         <ThemeScript />
         <StructuredData />
