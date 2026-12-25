@@ -39,7 +39,7 @@ The project is intentionally comment-free across every source file, apart from t
 
 **Runtime / framework**
 
-- **Next.js `16.2.9`**: App Router, Turbopack dev server, React Server Components by default. NOTE: this is a breaking-change-heavy Next major; conventions differ from Next 13 to 15 (see the bundled docs in `node_modules/next/dist/docs/`).
+- **Next.js `16.5.3`**: App Router, Turbopack dev server, React Server Components by default. NOTE: this is a breaking-change-heavy Next major; conventions differ from Next 13 to 15 (see the bundled docs in `node_modules/next/dist/docs/`).
 - **React `19.2.4`** / **react-dom `19.2.4`**.
 - **TypeScript `^5`**, `"strict": true`, `moduleResolution: "bundler"`, path alias `@/* → ./src/*`.
 - **Node 22** in CI, at the full version written in `.nvmrc`; locally, use the same version.
@@ -56,7 +56,7 @@ The project is intentionally comment-free across every source file, apart from t
 
 **Auth / data / email**
 
-- **better-auth `^1.6.20`**: email-OTP plugin, Prisma adapter, `nextCookies` plugin, Next.js catch-all handler.
+- **better-auth `^1.6.20`**: email-OTP plugin, Prisma adapter, `nextCookies` plugin, called inside the server only.
 - **prisma `^7.8.0`** + **@prisma/client `^7.8.0`** + **@prisma/adapter-neon `^7.8.0`** + **@neondatabase/serverless `^1.1.0`**: Prisma 7 (breaking: no `url` in `schema.prisma`; driver-adapter required; `prisma.config.ts` replaces config in schema).
 - **Neon Postgres**: serverless Postgres (EU-West-2 in production).
 - **resend `^6.14.0`**: transactional email (the OTP code).
@@ -69,7 +69,7 @@ The project is intentionally comment-free across every source file, apart from t
 **Tooling / test**
 
 - **jest `^30`** + `jest-environment-jsdom` + Testing Library (`@testing-library/react|dom|jest-dom|user-event`), `next/jest`.
-- **eslint `^9`** + `eslint-config-next@16.2.9` (flat config).
+- **eslint `^9`** + `eslint-config-next@16.5.3` (flat config).
 - **prettier `^3.8.4`** (printWidth 100, double quotes, trailing commas all, semicolons).
 - **tsx `^4`** (seed runner), **ts-node**, **dotenv `^17`**.
 
@@ -184,7 +184,7 @@ the-foundry/
 
 ## 6. Bootstrapping the scaffold
 
-There is **no** `tailwind.config.js` (Tailwind v4 is CSS-configured). `next.config.ts` is empty (`{}`). The essential non-obvious scaffold facts:
+There is **no** `tailwind.config.js` (Tailwind v4 is CSS-configured). `next.config.ts` drops the `X-Powered-By` header, switches off the two `next dev` habits that write to `AGENTS.md` (`agentRules` and `experimental.agentUpgrade`), includes `private/cv` in the files traced for `/api/cv` and sets the security headers on every address. The essential non-obvious scaffold facts:
 
 - **`package.json` scripts**: `dev: next dev`, `build: prisma generate && next build`, `postinstall: prisma generate`, `start: next start`, `lint: eslint --max-warnings 0`, `test: jest`, `test:coverage: jest --coverage`, `typecheck: tsc --noEmit`, `format`/`format:check` via Prettier over `src/**/*.{ts,tsx,css}`, `__mocks__`, `prisma/*.ts`, `.github`, `docs`, `public`, and root `*.{ts,tsx,mjs,json,md}`.
 - **`tsconfig.json`**: target ES2017; libs dom/dom.iterable/esnext; `strict`, `noEmit`, `esModuleInterop`, `module: esnext`, `moduleResolution: bundler`, `resolveJsonModule`, `isolatedModules`, `jsx: react-jsx`, Next TS plugin, `paths: {"@/*": ["./src/*"]}`.
@@ -246,7 +246,7 @@ App Router, RSC-by-default. Client components are explicitly `"use client"` (all
 - `/recruiter` → `app/recruiter/page.tsx` (client state machine). Public entry, gated content.
 - `/legal/privacy`, `/legal/cookies`, `/legal/terms` → static legal pages via `LegalLayout`.
 - `/sitemap.xml` → `app/sitemap.ts`; `/robots.txt` → `app/robots.ts`.
-- **API** (`app/api/**/route.ts`): `auth/[...all]` (BetterAuth catch-all GET/POST), `admin/whitelist` (GET/POST, admin-only), `privacy/consent` (POST), and the recruiter set: `session` (GET), `signout` (POST), `screen` (POST), `account` (DELETE), `data` (GET export), `signup/start` & `signup/verify` (POST), `signin/start` & `signin/verify` (POST).
+- **API** (`app/api/**/route.ts`): `auth/[...all]` (answers 404 to GET/POST; no page uses the library's own addresses, and the site calls the library inside the server), `admin/whitelist` (GET/POST, admin-only), `privacy/consent` (POST), and the recruiter set: `session` (GET), `signout` (POST), `screen` (POST), `account` (DELETE), `data` (GET export), `signup/start` & `signup/verify` (POST), `signin/start` & `signin/verify` (POST). Also `version` (GET only, not stored): answers `{ "status": "ok", "commit": … }` with the deployed commit from `VERCEL_GIT_COMMIT_SHA`, or `unknown`; it reads nothing from the request and loads no other module.
 
 `robots.ts` disallows `/api/` and `/recruiter` (personal/stateful, no SEO value); allows everything else; points to the sitemap.
 
@@ -258,7 +258,7 @@ App Router, RSC-by-default. Client components are explicitly `"use client"` (all
 - **Full metadata** (`export const metadata`): `metadataBase` from `SITE_URL`; title default `"Mzwakhe Mokhatla, Software Engineer"` with template `%s · Mzwakhe Mokhatla`; a long SEO description; a `keywords` array; `authors/creator/publisher/applicationName`; `category:"technology"`; `alternates.canonical:"/"`; **OpenGraph** (type website, `en_ZA`, portrait 1200×630) and **Twitter** (`summary_large_image`); `robots` (index/follow + googleBot `max-image-preview:large`, `max-snippet:-1`); `icons.apple: SITE.portrait`.
 - **Viewport** (`export const viewport`): `themeColor` per color scheme (`#e9f1f5` light / `#020202` dark), `width:device-width`, `initialScale:1`.
 - **`StructuredData()`** injects two JSON-LD `<script type="application/ld+json">` blocks: a **Person** (name, url, image, email, telephone, jobTitle, description, PostalAddress Pretoria/South Africa, `worksFor` MTN + Accenture, `knowsAbout` skill list) and a **WebSite**.
-- **`RootLayout`** renders `<html lang="en" className={onest.variable} suppressHydrationWarning>` → `<head>` with `<ThemeScript />` + `<StructuredData />` → `<body>` with the `#loader` markup, `<Loader />`, `<ConsentProvider>{children}<ConsentBanner /></ConsentProvider>`, and `<Toaster />`.
+- **`RootLayout`** renders `<html lang="en" className={onest.variable} data-scroll-behavior="smooth" suppressHydrationWarning>` → `<head>` with `<ThemeScript />` + `<StructuredData />` → `<body>` with the `#loader` markup, `<Loader />`, `<ConsentProvider>{children}<ConsentBanner /></ConsentProvider>`, and `<Toaster />`.
 - **`suppressHydrationWarning` on `<html>` is load-bearing** (see Section 11): the pre-hydration `ThemeScript` sets `data-theme` on `<html>`, which React's SSR output doesn't contain; without the suppress, React throws a hydration mismatch that cascades into an `insertBefore` NotFoundError.
 
 ---
@@ -469,7 +469,7 @@ The most substantial subsystem: a passwordless, email-OTP recruiter access flow 
 - `user.additionalFields.name` is `{ type:"string", required:false, input:false }`. **required:false + input:false is deliberate**: making `name` required broke OTP sign-in (the schema default is `""`, filled later from the signup form/whitelist).
 - `session`: `expiresIn: 14 days`, `updateAge: 1 day`, `cookieCache: { enabled:true, maxAge: 5 min }`.
 - `plugins`: `emailOTP({ otpLength:6, expiresIn: 5 min, allowedAttempts:5, overrideDefaultEmailVerification:true, sendVerificationOTP → sendOtpEmail(email, otp) })`, then `nextCookies()`.
-- The Next handler: `app/api/auth/[...all]/route.ts` = `toNextJsHandler(auth.handler)` (exports GET/POST).
+- The catch-all route `app/api/auth/[...all]/route.ts` answers 404 to GET and POST and imports nothing: no page uses the library's own addresses, and the site calls the library inside the server.
 - **Client** (`lib/auth/client.ts`): `createAuthClient({ baseURL: NEXT_PUBLIC_AUTH_URL ?? "/", plugins:[emailOTPClient()] })`; re-exports `useSession`, `signOut`.
 
 ### 17.2 The client state machine (`app/recruiter/page.tsx`)
@@ -599,9 +599,11 @@ Enterprise-grade consent + data-subject rights, tuned for GDPR / CCPA / POPIA.
 
 ## 23. CI/CD (`.github/workflows/ci.yml`)
 
-On every push to `main` and on every pull request, whatever its target, two jobs run. The `ci` job (Ubuntu, the Node version in `.nvmrc`, npm cache, 10-min timeout) runs, in order: `npm ci` → `npx tsc --noEmit` → `npm run lint` → `npm run format:check` → `npm run test:coverage` (enforces the lib/hooks gates) → `npm run build`. The `secret-scan` job calls `.github/workflows/secret-scan.yml`. A newer run cancels an older one on the same pull request; a run on `main` is never cancelled by a newer one. Every action in both files is fixed to a full commit with a version label, each checkout step leaves no token behind, and both workflows have `permissions: contents: read`.
+On every push to `main` and on every pull request, whatever its target, two jobs run, and on a pull request a third (below). The `ci` job (Ubuntu, the Node version in `.nvmrc`, npm cache, 10-min timeout) runs, in order: `npm ci` → `npx tsc --noEmit` → `npm run lint` → `npm run format:check` → `npm run test:coverage` (enforces the lib/hooks gates) → `npm run build`. The `secret-scan` job calls `.github/workflows/secret-scan.yml`. A newer run cancels an older one on the same pull request; a run on `main` is never cancelled by a newer one. Every action in both files is fixed to a full commit with a version label, each checkout step leaves no token behind, and both workflows have `permissions: contents: read`.
 
 The secret scan reads the text files of each change, in its commits and only those: a pull request from its base to its head, a push to `main` from the commit before it to the new one. It prints how many commits it reads and fails on none, on a finding, and on a scan that does not finish. It fetches gitleaks 8.30.1 on the runner and checks it against a fixed checksum before unpacking. It runs with the scanner's built-in rules only: a `.gitleaks.toml`, a `.gitleaksignore` or a `.gitattributes` anywhere in the repository, or the variables `GITLEAKS_CONFIG` and `GITLEAKS_CONFIG_TOML`, fail the job, because each could hide a line from the scan. Before it reads the change, each run proves on a throwaway repository that the scanner, with those rules, catches a made-up key in the form of a GitHub token: in the last commit, in an earlier commit taken out again, typed in while making a merge commit, and in that repository's whole history, while the same history without the key passes. The made-up key is joined from two halves while the job runs, so no file holds it whole. For a finding, the log names the rule, file, line and commit, and leaves out the value found in the file; a key placed in the name of a file would show. Not read for secrets: the paths the built-in list skips (among them `package-lock.json`, `node_modules`, pictures, fonts, PDF and office files), any other file git treats as binary, commit messages and the text of pull requests. The history of the project as a whole is not scanned by this job.
+
+On pull requests a `pull-request-shape` job also runs `.github/scripts/pull-request-shape.mjs`. It fails a title that is not `type(scope): what changed` with a conventional type (the scope and a `!` are optional), and a change of more than 400 added and removed lines. Lines in files named `package-lock.json` are not counted; a picture, font or other binary file counts nothing and is named in the log. It does not read the description, commit messages or branch name. The title reaches the script only through the `PR_TITLE` environment variable. Because `edited` is a trigger, any edit of a title or description starts all the jobs again and cancels the run in progress. Nothing on GitHub blocks a merge when a job fails.
 
 ---
 
@@ -713,7 +715,7 @@ Useful: `npm run typecheck`, `npm run test`, `npm run test:coverage`, `npm run l
     "better-auth": "^1.6.20",
     "framer-motion": "^12.40.0",
     "lenis": "^1.3.23",
-    "next": "16.2.9",
+    "next": "16.5.3",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "react-hot-toast": "^2.6.0",
@@ -732,7 +734,7 @@ Useful: `npm run typecheck`, `npm run test`, `npm run test:coverage`, `npm run l
     "@types/react-dom": "^19",
     "dotenv": "^17.4.2",
     "eslint": "^9",
-    "eslint-config-next": "16.2.9",
+    "eslint-config-next": "16.5.3",
     "jest": "^30.4.2",
     "jest-environment-jsdom": "^30.4.1",
     "prettier": "^3.8.4",
@@ -788,7 +790,53 @@ Useful: `npm run typecheck`, `npm run test`, `npm run test:coverage`, `npm run l
 
 ```typescript
 import type { NextConfig } from "next";
-const nextConfig: NextConfig = {};
+
+const permissionsPolicy = [
+  "accelerometer=()",
+  "autoplay=()",
+  "camera=()",
+  "display-capture=()",
+  "encrypted-media=()",
+  "fullscreen=(self)",
+  "geolocation=()",
+  "gyroscope=()",
+  "magnetometer=()",
+  "microphone=()",
+  "midi=()",
+  "payment=()",
+  "usb=()",
+  "interest-cohort=()",
+].join(", ");
+
+const securityHeaders = [
+  {
+    key: "Strict-Transport-Security",
+    value: "max-age=63072000; includeSubDomains; preload",
+  },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "X-XSS-Protection", value: "0" },
+  { key: "X-DNS-Prefetch-Control", value: "off" },
+  { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+  { key: "Cross-Origin-Resource-Policy", value: "same-origin" },
+  { key: "Permissions-Policy", value: permissionsPolicy },
+];
+
+const nextConfig: NextConfig = {
+  poweredByHeader: false,
+  agentRules: false,
+  experimental: {
+    agentUpgrade: false,
+  },
+  outputFileTracingIncludes: {
+    "/api/cv": ["./private/cv/**/*"],
+  },
+  async headers() {
+    return [{ source: "/(.*)", headers: securityHeaders }];
+  },
+};
+
 export default nextConfig;
 ```
 
@@ -1032,6 +1080,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, edited]
 
 concurrency:
   group: ci-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
@@ -1080,6 +1129,30 @@ jobs:
     uses: ./.github/workflows/secret-scan.yml
     permissions:
       contents: read
+
+  pull-request-shape:
+    name: Pull request shape
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+
+      - name: Check the title and the size
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: node .github/scripts/pull-request-shape.mjs
 ```
 
 ### `.github/workflows/secret-scan.yml`
@@ -6290,9 +6363,19 @@ function errorResponse(err: unknown): Response {
 ### `src/app/api/auth/[...all]/route.ts`
 
 ```typescript
-import { toNextJsHandler } from "better-auth/next-js";
-import { auth } from "@/lib/auth/server";
-export const { GET, POST } = toNextJsHandler(auth.handler);
+export const dynamic = "force-dynamic";
+
+function closed(): Response {
+  return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+}
+
+export function GET(): Response {
+  return closed();
+}
+
+export function POST(): Response {
+  return closed();
+}
 ```
 
 ### `src/app/api/privacy/consent/route.ts`
@@ -9115,7 +9198,12 @@ type RootLayoutProps = Readonly<{
 
 export default function RootLayout({ children }: RootLayoutProps): React.ReactElement {
   return (
-    <html lang="en" className={onest.variable} suppressHydrationWarning>
+    <html
+      lang="en"
+      className={onest.variable}
+      data-scroll-behavior="smooth"
+      suppressHydrationWarning
+    >
       <head>
         <ThemeScript />
         <StructuredData />
