@@ -8,6 +8,7 @@ type Entry = Record<string, unknown>;
 type Scene = {
   advisories?: Record<string, string>;
   real?: Record<string, Entry>;
+  project?: Entry;
   unreachable?: boolean;
   put?: Record<string, Entry>;
   drop?: string[];
@@ -20,6 +21,7 @@ const SCRIPT = ".github/scripts/production-audit.mjs";
 const ROOM = mkdtempSync(path.join(tmpdir(), "production-audit-"));
 const BIN = path.join(ROOM, "bin");
 const KNOWN = { minimist: "critical" };
+const HOSTILE = "node_modules/extra\n::error::made up line\r  ::stop-commands::now\u001b[2K";
 const CLEAN =
   '{"auditReportVersion":2,"vulnerabilities":{},"metadata":{"vulnerabilities":{"high":0,"critical":0}}}';
 let made = 0;
@@ -33,6 +35,7 @@ const entry = (name: string, version: string, more: Entry = {}): Entry => ({
   ...more,
 });
 const BETA = entry("beta", "1.1.0", { dependencies: { gamma: "^1.0.0" } });
+const NEEDY = { ...BETA, peerDependencies: { [HOSTILE]: "1" } };
 const EPSILON = entry("epsilon", "1.0.0", { peer: true });
 const ZETA = entry("zeta", "2.0.0", { peerDependencies: { eta: "^1.0.0" } });
 const PROJECT = {
@@ -100,12 +103,13 @@ function audit(scene: Scene): { passed: boolean; output: string; calls: string[]
   const dir = path.join(ROOM, `check-out-${(made += 1)}`);
   const scenePath = `${dir}.scene.json`;
   mkdirSync(dir);
-  writeFileSync(path.join(dir, "package.json"), JSON.stringify(PROJECT, null, 2));
+  const project = { ...PROJECT, ...scene.project };
+  writeFileSync(path.join(dir, "package.json"), JSON.stringify(project, null, 2));
   const lock = {
     name: "check-out",
     version: "1.0.0",
     lockfileVersion: 3,
-    packages: { ...PACKAGES, ...scene.real },
+    packages: { ...PACKAGES, "": project, ...scene.real },
   };
   writeFileSync(path.join(dir, "package-lock.json"), JSON.stringify(lock, null, 2));
   writeFileSync(scenePath, JSON.stringify({ advisories: KNOWN, ...scene }));
@@ -120,9 +124,11 @@ function audit(scene: Scene): { passed: boolean; output: string; calls: string[]
   });
   if (result.error) throw result.error;
   const calls = readFileSync(`${scenePath}.calls`, "utf8").split("\n").filter(Boolean);
+  const output = `${result.stdout}\n${result.stderr}`;
+  expect(output.split("\n").filter((line) => /^\s*::|\p{Cc}/u.test(line))).toEqual([]);
   return {
     passed: result.status === 0,
-    output: `${result.stdout}\n${result.stderr}`,
+    output,
     calls: calls.map((line) => [...JSON.parse(line).args, JSON.parse(line).cwd]),
     dir,
   };
@@ -151,6 +157,11 @@ describe("production audit", () => {
     expect(JSON.parse(readFileSync(path.join(dir, "package-lock.json"), "utf8")).packages).toEqual(
       PACKAGES,
     );
+  });
+
+  it("fails and names peerDependencies when the project's own package.json has that list", () => {
+    const { passed, output } = audit({ project: { peerDependencies: { epsilon: "^1.0.0" } } });
+    expect([passed, output]).toEqual([false, expect.stringContaining("peerDependencies")]);
   });
 
   it.each([
@@ -201,6 +212,9 @@ describe("production audit", () => {
       { put: { "node_modules/extra": entry("extra", "1.0.0") } },
     ],
     ["lacks a name under dependencies", { drop: ["node_modules/beta"] }],
+    ["has a package with a hostile name", { put: { [HOSTILE]: BETA } }],
+    ["lacks a hostile name under dependencies", { project: { dependencies: { [HOSTILE]: "1" } } }],
+    ["lacks a hostile companion", { put: { "node_modules/beta": NEEDY } }],
     [
       "lacks a companion that is not optional and that the real lock file holds only as a companion",
       {
