@@ -21,7 +21,7 @@ const SCRIPT = ".github/scripts/production-audit.mjs";
 const ROOM = mkdtempSync(path.join(tmpdir(), "production-audit-"));
 const BIN = path.join(ROOM, "bin");
 const KNOWN = { minimist: "critical" };
-const HOSTILE = "node_modules/extra\n::error::made up line\r  ::stop-commands::now\u001b[2K";
+const HOSTILE = "node_modules/extra\n::error::made up line\r  ::stop-commands::now\u001b[2K##[x]";
 const CLEAN =
   '{"auditReportVersion":2,"vulnerabilities":{},"metadata":{"vulnerabilities":{"high":0,"critical":0}}}';
 let made = 0;
@@ -85,7 +85,7 @@ if (args[0] === "install" && args.includes("--package-lock-only")) {
     const name = key.replace("node_modules/", "");
     const severity = scene.advisories[name];
     if (!severity) continue;
-    const via = [{ name, severity, title: "Advisory for " + name, url: "https://example.invalid/advisory-" + name }];
+    const via = [{ name, severity, title: "::error::##[x] Advisory for " + name, url: "https://example.invalid/advisory-" + name }];
     vulnerabilities[name] = { name, severity, via, nodes: [key] };
     count[severity] += 1;
     count.total += 1;
@@ -125,7 +125,7 @@ function audit(scene: Scene): { passed: boolean; output: string; calls: string[]
   if (result.error) throw result.error;
   const calls = readFileSync(`${scenePath}.calls`, "utf8").split("\n").filter(Boolean);
   const output = `${result.stdout}\n${result.stderr}`;
-  expect(output.split("\n").filter((line) => /^\s*::|\p{Cc}/u.test(line))).toEqual([]);
+  expect(output.split("\n").filter((line) => /\p{Cc}|::|##\[/u.test(line))).toEqual([]);
   return {
     passed: result.status === 0,
     output,
@@ -188,6 +188,7 @@ describe("production audit", () => {
       { advisories: { ...KNOWN, gamma: "critical" }, exit: 0 },
     ],
     ["the answer is not a report", { answer: "found 0 vulnerabilities" }],
+    ["the answer holds a line that writes to the log", { answer: "##[x]\n::error::made up" }],
     ["the answer is cut short", { answer: CLEAN.slice(0, -1) }],
     [
       "the answer has no counts",
@@ -213,7 +214,7 @@ describe("production audit", () => {
     ],
     ["lacks a name under dependencies", { drop: ["node_modules/beta"] }],
     ["has a package with a hostile name", { put: { [HOSTILE]: BETA } }],
-    ["lacks a hostile name under dependencies", { project: { dependencies: { [HOSTILE]: "1" } } }],
+    ["lacks a name opening a command", { project: { dependencies: { [`::${HOSTILE}`]: "1" } } }],
     ["lacks a hostile companion", { put: { "node_modules/beta": NEEDY } }],
     [
       "lacks a companion that is not optional and that the real lock file holds only as a companion",
