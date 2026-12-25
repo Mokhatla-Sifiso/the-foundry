@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import type { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { proxy, config } from "@/proxy";
 
 function req(path: string): NextRequest {
@@ -135,4 +136,100 @@ describe("proxy matcher", () => {
     expect(matcher.test("/_next/image")).toBe(false);
     expect(matcher.test("/favicon.ico")).toBe(false);
   });
+});
+
+describe("proxy on every page request", () => {
+  type MatcherTest = typeof unstable_doesMiddlewareMatch;
+  type MatcherConfig = Parameters<MatcherTest>[0]["config"];
+  type SentHeaders = Record<string, string>;
+  type Cookie = { held: string; access?: string };
+  type Case = { path: string; sent: string; headers: SentHeaders } & Cookie;
+
+  const ORIGIN = "https://www.mzwakhemokhatla.co.za";
+  const GATED_PAGES = ["/", "/recruiter", "/executive", "/guest"];
+  const OPEN_PAGE = "/legal/privacy";
+  const HEADER_SETS: SentHeaders[] = [
+    {},
+    { purpose: "prefetch" },
+    { "next-router-prefetch": "1" },
+    { purpose: "prefetch", "next-router-prefetch": "1" },
+    { rsc: "1" },
+    { rsc: "1", purpose: "prefetch" },
+    { rsc: "1", "next-router-prefetch": "1" },
+    { rsc: "1", purpose: "prefetch", "next-router-prefetch": "1" },
+    { rsc: "1", "next-router-prefetch": "1", "next-router-segment-prefetch": "/_tree" },
+  ];
+  const NO_COOKIE: Cookie = { held: "no access cookie" };
+  const OLD_COOKIE: Cookie = { held: "the old access cookie v1", access: "v1" };
+  const CURRENT_COOKIE: Cookie = { held: "the current access cookie v2", access: "v2" };
+
+  let doesProxyMatch: MatcherTest;
+
+  beforeAll(async () => {
+    const sourceMappedStackTrace = Error.prepareStackTrace;
+    const testing = await import("next/experimental/testing/server");
+    doesProxyMatch = testing.unstable_doesMiddlewareMatch;
+    Error.prepareStackTrace = sourceMappedStackTrace;
+  });
+
+  const named = (headers: SentHeaders): string =>
+    Object.entries(headers)
+      .map(([key, value]) => `${key}: ${value}`)
+      .join(", ") || "no extra header";
+  const cases = (paths: string[], cookies: Cookie[]): Case[] =>
+    paths.flatMap((path) =>
+      HEADER_SETS.flatMap((headers) =>
+        cookies.map((cookie) => ({ path, sent: named(headers), headers, ...cookie })),
+      ),
+    );
+  const selects = ({ path, headers, access }: Case): boolean =>
+    doesProxyMatch({
+      config: config as MatcherConfig,
+      url: `${ORIGIN}${path}`,
+      headers: { ...headers },
+      cookies: access ? { "site-access": access } : {},
+    });
+  const answer = ({ path, headers, access }: Case): Response => {
+    const request = new NextRequest(new URL(`${ORIGIN}${path}`), { headers });
+    if (access) request.cookies.set("site-access", access);
+    return proxy(request);
+  };
+  const rewrittenTo = (res: Response): string | null => res.headers.get("x-middleware-rewrite");
+  const returnPath = (res: Response): string | null =>
+    res.headers.get("x-middleware-request-x-gate-return");
+  const policy = (res: Response): string | null => res.headers.get("content-security-policy");
+
+  it.each([
+    ...cases(GATED_PAGES, [NO_COOKIE, OLD_COOKIE, CURRENT_COOKIE]),
+    ...cases([OPEN_PAGE], [NO_COOKIE]),
+  ])("runs for $path sent with $sent and $held", (request) => {
+    expect(selects(request)).toBe(true);
+  });
+
+  it.each(cases(GATED_PAGES, [NO_COOKIE, OLD_COOKIE]))(
+    "shows the gate with the policy for $path sent with $sent and $held",
+    (request) => {
+      const res = answer(request);
+      expect(rewrittenTo(res)).toBe(`${ORIGIN}/upgrades`);
+      expect(returnPath(res)).toBe(request.path);
+      expect(policy(res)).toMatch(/script-src [^;]*'nonce-[^']+'/);
+    },
+  );
+
+  it.each([...cases(GATED_PAGES, [CURRENT_COOKIE]), ...cases([OPEN_PAGE], [NO_COOKIE])])(
+    "serves the page itself with the policy for $path sent with $sent and $held",
+    (request) => {
+      const res = answer(request);
+      expect(rewrittenTo(res)).toBeNull();
+      expect(returnPath(res)).toBeNull();
+      expect(policy(res)).toMatch(/script-src [^;]*'nonce-[^']+'/);
+    },
+  );
+
+  it.each(cases(["/api/cv", "/_next/static/chunk.js"], [NO_COOKIE]))(
+    "stays off $path sent with $sent and $held",
+    (request) => {
+      expect(selects(request)).toBe(false);
+    },
+  );
 });
