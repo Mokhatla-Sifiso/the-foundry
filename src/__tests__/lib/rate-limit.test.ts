@@ -360,6 +360,15 @@ describe("rate-limit", () => {
         expect(written()).toBe("");
       });
 
+      it.each(["cacheBlock", "denyList"])(
+        "keeps a refusal the store gives with the reason %s, and writes no line",
+        async (reason) => {
+          const rateLimit = await inProduction("store", async () => ({ success: false, reason }));
+          await expect(check(rateLimit, "otp-send", EMAIL, 6)).resolves.not.toContain(true);
+          expect(written()).toBe("");
+        },
+      );
+
       it.each(KINDS)(
         "does not count the store's $kind traffic: after 50 allowed answers and a failure, $limit pass",
         async ({ kind, limit }) => {
