@@ -10,14 +10,14 @@ type Kind =
   | "updates-subscribe"
   | "updates-confirm";
 
-const POLICY: Record<Kind, { limit: number; window: Duration }> = {
-  "otp-send": { limit: 5, window: "10 m" },
-  "otp-verify": { limit: 10, window: "10 m" },
-  "cv-download": { limit: 30, window: "10 m" },
-  "access-request": { limit: 8, window: "10 m" },
-  contact: { limit: 4, window: "10 m" },
-  "updates-subscribe": { limit: 5, window: "10 m" },
-  "updates-confirm": { limit: 10, window: "10 m" },
+const POLICY: Record<Kind, { limit: number; minutes: number }> = {
+  "otp-send": { limit: 5, minutes: 10 },
+  "otp-verify": { limit: 10, minutes: 10 },
+  "cv-download": { limit: 30, minutes: 10 },
+  "access-request": { limit: 8, minutes: 10 },
+  contact: { limit: 4, minutes: 10 },
+  "updates-subscribe": { limit: 5, minutes: 10 },
+  "updates-confirm": { limit: 10, minutes: 10 },
 };
 
 let redis: Redis | null | undefined;
@@ -32,7 +32,7 @@ function getRedis(): Redis | null {
   if (!redis && process.env.NODE_ENV === "production" && !warned) {
     warned = true;
     console.warn(
-      "[rate-limit] No Upstash/KV credentials found; auth endpoints are NOT rate limited. " +
+      "[rate-limit] No Upstash/KV credentials found; requests are counted in server memory only. " +
         "Set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN (or KV_REST_API_URL / KV_REST_API_TOKEN).",
     );
   }
@@ -44,7 +44,8 @@ function getLimiter(kind: Kind): Ratelimit | null {
   if (!client) return null;
   const existing = limiters.get(kind);
   if (existing) return existing;
-  const { limit, window } = POLICY[kind];
+  const { limit, minutes } = POLICY[kind];
+  const window: Duration = `${minutes} m`;
   const limiter = new Ratelimit({
     redis: client,
     limiter: Ratelimit.slidingWindow(limit, window),
@@ -55,16 +56,45 @@ function getLimiter(kind: Kind): Ratelimit | null {
   return limiter;
 }
 
-export async function rateLimit(kind: Kind, identifier: string): Promise<boolean> {
-  const limiter = getLimiter(kind);
-  if (!limiter) return true;
-  try {
-    const { success } = await limiter.limit(identifier);
-    return success;
-  } catch (err) {
-    console.error("[rate-limit] limiter error, failing open", err);
-    return true;
+const MEMORY_MAX_KEYS = 5000;
+const memory = new Map<string, number[]>();
+
+function memoryAllows(kind: Kind, identifier: string): boolean {
+  const { limit, minutes } = POLICY[kind];
+  const key = `${kind}:${identifier}`;
+  const now = Date.now();
+  const recent = (memory.get(key) ?? []).filter((at) => at > now - minutes * 60_000);
+  const allowed = recent.length < limit;
+  if (allowed) recent.push(now);
+  memory.delete(key);
+  if (memory.size >= MEMORY_MAX_KEYS) {
+    const oldest = memory.keys().next().value;
+    if (oldest !== undefined) memory.delete(oldest);
   }
+  memory.set(key, recent);
+  return allowed;
+}
+
+export async function rateLimit(kind: Kind, identifier: string): Promise<boolean> {
+  let cause: string;
+  try {
+    const limiter = getLimiter(kind);
+    if (limiter) {
+      const { success, reason } = await limiter.limit(identifier);
+      if (reason !== "timeout") return success;
+      cause = "timeout";
+    } else {
+      if (process.env.NODE_ENV !== "production") return true;
+      cause = "no-credentials";
+    }
+  } catch (err) {
+    cause = `error:${err instanceof Error ? err.name : "unknown"}`;
+  }
+  const allowed = memoryAllows(kind, identifier);
+  console.error(
+    `[rate-limit] store not used, counted in server memory: cause=${cause} kind=${kind} allowed=${allowed}`,
+  );
+  return allowed;
 }
 
 export function clientIp(headerList: Headers): string {
