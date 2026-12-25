@@ -166,7 +166,12 @@ export default async function RootLayout({
   const nonce = requestHeaders.get("x-nonce") ?? undefined;
   const gated = requestHeaders.has(RETURN_HEADER);
   return (
-    <html lang="en" className={onest.variable} suppressHydrationWarning>
+    <html
+      lang="en"
+      className={onest.variable}
+      data-scroll-behavior="smooth"
+      suppressHydrationWarning
+    >
       <head>
         <ThemeScript nonce={nonce} />
         <TabAccessScript nonce={nonce} gated={gated} />
