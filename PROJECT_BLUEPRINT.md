@@ -599,9 +599,11 @@ Enterprise-grade consent + data-subject rights, tuned for GDPR / CCPA / POPIA.
 
 ## 23. CI/CD (`.github/workflows/ci.yml`)
 
-On every push to `main` and on every pull request, whatever its target, two jobs run. The `ci` job (Ubuntu, the Node version in `.nvmrc`, npm cache, 10-min timeout) runs, in order: `npm ci` → `npx tsc --noEmit` → `npm run lint` → `npm run format:check` → `npm run test:coverage` (enforces the lib/hooks gates) → `npm run build`. The `secret-scan` job calls `.github/workflows/secret-scan.yml`. A newer run cancels an older one on the same pull request; a run on `main` is never cancelled by a newer one. Every action in both files is fixed to a full commit with a version label, each checkout step leaves no token behind, and both workflows have `permissions: contents: read`.
+On every push to `main` and on every pull request, whatever its target, two jobs run, and on a pull request a third (below). The `ci` job (Ubuntu, the Node version in `.nvmrc`, npm cache, 10-min timeout) runs, in order: `npm ci` → `npx tsc --noEmit` → `npm run lint` → `npm run format:check` → `npm run test:coverage` (enforces the lib/hooks gates) → `npm run build`. The `secret-scan` job calls `.github/workflows/secret-scan.yml`. A newer run cancels an older one on the same pull request; a run on `main` is never cancelled by a newer one. Every action in both files is fixed to a full commit with a version label, each checkout step leaves no token behind, and both workflows have `permissions: contents: read`.
 
 The secret scan reads the text files of each change, in its commits and only those: a pull request from its base to its head, a push to `main` from the commit before it to the new one. It prints how many commits it reads and fails on none, on a finding, and on a scan that does not finish. It fetches gitleaks 8.30.1 on the runner and checks it against a fixed checksum before unpacking. It runs with the scanner's built-in rules only: a `.gitleaks.toml`, a `.gitleaksignore` or a `.gitattributes` anywhere in the repository, or the variables `GITLEAKS_CONFIG` and `GITLEAKS_CONFIG_TOML`, fail the job, because each could hide a line from the scan. Before it reads the change, each run proves on a throwaway repository that those rules catch a made-up key: in the last commit, in an earlier commit taken out again, typed in while making a merge commit, and in that repository's whole history, while the same history without the key passes. The made-up key is joined from two halves while the job runs, so no file holds it whole. The log names rule, file, line and commit of a finding, never the value. Not read for secrets: the paths the built-in list skips (among them `package-lock.json`, `node_modules`, pictures, fonts, PDF and office files), any other file git treats as binary, commit messages and the text of pull requests. The history of the project as a whole is not scanned by this job.
+
+On pull requests a `pull-request-shape` job also runs `.github/scripts/pull-request-shape.mjs`. It fails a title that is not `type(scope): what changed` with a conventional type (the scope and a `!` are optional), and a change of more than 400 added and removed lines. Lines in files named `package-lock.json` are not counted; a picture, font or other binary file counts nothing and is named in the log. It does not read the description, commit messages or branch name. The title reaches the script only through the `PR_TITLE` environment variable. Because `edited` is a trigger, any edit of a title or description starts all the jobs again and cancels the run in progress. Nothing on GitHub blocks a merge when a job fails.
 
 ---
 
@@ -1078,6 +1080,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, edited]
 
 concurrency:
   group: ci-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
@@ -1126,6 +1129,30 @@ jobs:
     uses: ./.github/workflows/secret-scan.yml
     permissions:
       contents: read
+
+  pull-request-shape:
+    name: Pull request shape
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+
+      - name: Check the title and the size
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: node .github/scripts/pull-request-shape.mjs
 ```
 
 ### `.github/workflows/secret-scan.yml`
