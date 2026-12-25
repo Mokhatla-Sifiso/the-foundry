@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -13,9 +13,14 @@ type Change = (answer: Answer) => Answer;
 
 const SCRIPT = ".github/scripts/smoke.mjs";
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
-const OTHER = "89abcdef0123456789abcdef0123456789abcdef";
+const OTHER = `${COMMIT.slice(0, -1)}8`;
 const GUARD = path.join(mkdtempSync(path.join(tmpdir(), "smoke-")), "only-this-machine.cjs");
 const REFUSED = "the test refused a connection to";
+const GUARDED: NodeJS.ProcessEnv = {
+  NODE_ENV: "test",
+  PATH: process.env.PATH,
+  NODE_OPTIONS: `--require ${GUARD}`,
+};
 const WORDS = "words of the page that must never be printed";
 const NINE: Record<string, string> = {
   "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
@@ -34,6 +39,7 @@ const FILE = "/_next/static/media/onest-latin.p.2sla2yow9-9p_.woff2";
 const FONT = `<${FILE}>; rel=preload; as="font"; crossorigin=""; nonce="n"; type="font/woff2"`;
 const TAG = `<link rel="preload" as="font" type="font/woff2" crossorigin="" href="${FILE}"/>`;
 const GATE = '<form action="/api/site-access" method="post"><button>Enter</button></form>';
+const FORM = '<form action="/api/contact" method="post"><button>Send</button></form>';
 const FOUR = ["GET /", "GET /api/version", "GET /legal/privacy", "GET /privacy"];
 const TRIES = ["Try 1 of 3:", "Try 2 of 3:", "Try 3 of 3:"];
 
@@ -41,15 +47,15 @@ const page = (head: string, body: string): string =>
   `<html><head><link rel="preload" as="script" fetchPriority="low" nonce="n" href="/main.js"/>${head}</head><body>${body}${WORDS}</body></html>`;
 const lines = (output: string, start: string): string[] =>
   output.split("\n").filter((line) => line.startsWith(start));
-const version = (commit: string): Answer => ({
+const version = (commit: string, status = "ok"): Answer => ({
   headers: NINE,
-  body: JSON.stringify({ status: "ok", commit }),
+  body: JSON.stringify({ status, commit }),
 });
 const sound = (): Site => ({
   "/api/version": [version(COMMIT)],
   "/": [{ headers: { ...PAGE, Link: `${STYLE}, ${FONT}` }, body: page("", GATE) }],
   "/privacy": [{ headers: { ...PAGE, Link: STYLE }, body: page(TAG, GATE) }],
-  "/legal/privacy": [{ headers: { ...PAGE, Link: FONT }, body: page("", "") }],
+  "/legal/privacy": [{ headers: { ...PAGE, Link: `${FONT}, ${STYLE}` }, body: page("", FORM) }],
 });
 const set =
   (name: string, value?: string): Change =>
@@ -60,9 +66,31 @@ const set =
       headers: Object.fromEntries(value === undefined ? kept : [...kept, [name, value]]),
     };
   };
-const say =
-  (head: string, body: string): Change =>
-  (answer) => ({ ...answer, body: page(head, body) });
+const turn =
+  (from: string, to: string): Change =>
+  ({ headers = {}, body = "", ...answer }) => ({
+    ...answer,
+    headers: { ...headers, Link: (headers.Link ?? "").replace(from, to) },
+    body: body.replace(from, to),
+  });
+const lacks = Object.keys(NINE).map((name): [string, Change] => [`lacks ${name}`, set(name)]);
+const faults = (form: string): [string, Change][] => [
+  ["answers 500", (answer) => ({ ...answer, status: 500 })],
+  ["answers 404", (answer) => ({ ...answer, status: 404 })],
+  ["sends the reader on", (answer) => set("Location", "/api/version")({ ...answer, status: 302 })],
+  ["cannot be reached", () => ({ cut: true })],
+  ["shows the wrong form", turn(form, form === GATE ? FORM : GATE)],
+  ["has no content policy", set("Content-Security-Policy")],
+  ["has an empty content policy", set("Content-Security-Policy", "")],
+  ["asks for no font early", (answer) => turn(TAG, "")(set("Link", STYLE)(answer))],
+  ["asks for the font once more in the header", turn(STYLE, `${STYLE}, ${FONT}`)],
+  ["asks for the font once more in a tag", turn("</head>", `${TAG}</head>`)],
+  ["asks early for another font", turn("onest-latin.p", "onest-latin-ext")],
+  ["has an empty X-Frame-Options", set("X-Frame-Options", "")],
+  ...lacks,
+];
+const rows = (where: string, list: [string, Change][]): [string, string, Change][] =>
+  list.map(([what, change]) => [`${where} ${what}`, where, change]);
 
 let site: Site = {};
 let seen: string[] = [];
@@ -85,12 +113,7 @@ async function smoke(
   seen = [];
   opened = 0;
   readFileSync(SCRIPT);
-  const env: NodeJS.ProcessEnv = {
-    NODE_ENV: "test",
-    PATH: process.env.PATH,
-    NODE_OPTIONS: `--require ${GUARD}`,
-    ...(commit === null ? {} : { EXPECTED_COMMIT: commit }),
-  };
+  const env = { ...GUARDED, ...(commit === null ? {} : { EXPECTED_COMMIT: commit }) };
   const result = await new Promise<{ passed: boolean; output: string }>((resolve, reject) => {
     execFile(
       process.execPath,
@@ -175,13 +198,9 @@ describe("smoke test after a deployment", () => {
 
   it.each([
     ["passes when the deployment settles at the third try, without waiting", true, [COMMIT]],
-    [
-      "fails when the commit is another at the third try, and never asks a fourth time",
-      false,
-      [OTHER, COMMIT],
-    ],
+    ["fails at a third wrong commit, and never asks a fourth time", false, [OTHER, COMMIT]],
   ])("%s", async (_, passes, last) => {
-    const answers = [OTHER, OTHER, ...last].map(version);
+    const answers = [OTHER, OTHER, ...last].map((commit) => version(commit));
     const { passed, output } = await smoke({ ...sound(), "/api/version": answers });
     expect(passed).toBe(passes);
     expect(lines(output, "Try ").map((line) => line.slice(0, 11))).toEqual(TRIES);
@@ -191,69 +210,34 @@ describe("smoke test after a deployment", () => {
   it.each<[string, Answer]>([
     ["is unknown", version("unknown")],
     ["has 39 characters", version(OTHER.slice(1))],
-    [
-      "comes with a status that is not ok",
-      { headers: NINE, body: JSON.stringify({ status: "error", commit: OTHER }) },
-    ],
+    ["is the expected one with a status that is not ok", version(COMMIT, "error")],
     ["is not JSON", { headers: NINE, body: OTHER }],
     ["comes with status 500", { ...version(COMMIT), status: 500 }],
     ["comes with status 404", { status: 404, headers: NINE }],
     ["is moved elsewhere", { status: 302, headers: { ...NINE, Location: "/api/version-moved" } }],
     ["never comes", { cut: true }],
-  ])(
-    "fails without a second try, and still asks each page once, when the commit %s",
-    async (_, answer) => {
-      const use = {
-        ...sound(),
-        "/api/version": [answer, version(COMMIT)],
-        "/api/version-moved": [version(COMMIT)],
-      };
-      await expect(smoke(use)).resolves.toMatchObject({ passed: false });
-      expect([...seen].sort()).toEqual(FOUR);
-    },
-  );
+  ])("fails at once, still asking each page once, when the commit %s", async (_, answer) => {
+    const use = { ...sound(), "/api/version": [answer, version(COMMIT)] };
+    await expect(smoke(use)).resolves.toMatchObject({ passed: false });
+    expect([...seen].sort()).toEqual(FOUR);
+  });
 
-  it.each<[string, string, Change]>([
-    ["/ answers 500", "/", (answer) => ({ ...answer, status: 500 })],
-    ["/privacy answers 404", "/privacy", (answer) => ({ ...answer, status: 404 })],
-    [
-      "/legal/privacy sends the reader on to /",
-      "/legal/privacy",
-      (answer) => set("Location", "/")({ ...answer, status: 302 }),
-    ],
-    ["/privacy cannot be reached", "/privacy", () => ({ cut: true })],
-    ["/ does not show the gate", "/", say("", "")],
-    ["/privacy does not show the gate", "/privacy", say(TAG, "")],
-    ["/legal/privacy shows the gate", "/legal/privacy", say("", GATE)],
-    ["/ has no content policy", "/", set("Content-Security-Policy")],
-    [
-      "/legal/privacy has an empty content policy",
-      "/legal/privacy",
-      set("Content-Security-Policy", ""),
-    ],
-    ...Object.keys(NINE).map((name): [string, string, Change] => [
-      `/privacy lacks ${name}`,
-      "/privacy",
-      set(name),
-    ]),
-    ["/ has an empty X-Frame-Options", "/", set("X-Frame-Options", "")],
-    ["/api/version lacks X-Content-Type-Options", "/api/version", set("X-Content-Type-Options")],
-    ["/ asks for no font early", "/", set("Link", STYLE)],
-    ["/legal/privacy asks for the font in a header and in a tag", "/legal/privacy", say(TAG, "")],
-    ["/privacy asks for the font in two tags", "/privacy", say(TAG + TAG, GATE)],
-    [
-      "/ asks early for another font",
-      "/",
-      set("Link", FONT.replace("onest-latin.p", "onest-latin-ext")),
-    ],
-  ])(
-    "fails with one FAILED line, after asking every address once, when %s",
-    async (_, where, change) => {
-      const use = sound();
-      use[where] = (use[where] ?? []).map(change);
-      const { passed, output } = await smoke(use);
-      expect([passed, lines(output, "FAILED ")]).toEqual([false, [expect.any(String)]]);
-      expect([...seen].sort()).toEqual(FOUR);
-    },
-  );
+  it.each([
+    ...rows("/", faults(GATE)),
+    ...rows("/privacy", faults(GATE)),
+    ...rows("/legal/privacy", faults(FORM)),
+    ...rows("/api/version", lacks),
+  ])("fails with one FAILED line, asking each address once, when %s", async (_, where, change) => {
+    const use = sound();
+    use[where] = (use[where] ?? []).map(change);
+    const { passed, output } = await smoke(use);
+    expect([passed, lines(output, "FAILED ")]).toEqual([false, [expect.any(String)]]);
+    expect([...seen].sort()).toEqual(FOUR);
+  });
+
+  it("starts the script under a guard that lets it reach no name but 127.0.0.1", () => {
+    const ask = `fetch("http://localhost:${new URL(home).port}")`;
+    const run = spawnSync(process.execPath, ["-e", ask], { env: GUARDED, timeout: 20_000 });
+    expect(`${run.status} ${run.stderr}`).toContain(`86 ${REFUSED} localhost`);
+  });
 });
