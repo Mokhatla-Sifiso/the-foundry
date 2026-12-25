@@ -48,6 +48,12 @@ jobs:
       - name: Build
         run: npm run build
 
+  secret-scan:
+    name: Secret scan
+    uses: ./.github/workflows/secret-scan.yml
+    permissions:
+      contents: read
+
   pull-request-shape:
     name: Pull request shape
     if: github.event_name == 'pull_request'
