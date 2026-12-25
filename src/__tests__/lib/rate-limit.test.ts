@@ -1,3 +1,5 @@
+import { inspect } from "node:util";
+
 type LimitResult = { success: boolean };
 type LimitImpl = (id: string) => Promise<LimitResult>;
 
@@ -35,7 +37,7 @@ describe("rate-limit", () => {
     process.env = ORIGINAL_ENV;
   });
 
-  describe("rateLimit: no credentials (fail-open)", () => {
+  describe("rateLimit: no credentials", () => {
     it("returns true when no Upstash/KV credentials are configured", async () => {
       const { ratelimitCtor } = mockUpstash(async () => ({ success: false }));
       const { rateLimit } = await import("@/lib/rate-limit");
@@ -118,7 +120,7 @@ describe("rate-limit", () => {
       ]);
     });
 
-    it("fails open (returns true) when the limiter throws", async () => {
+    it("lets the first request through (returns true) when the limiter throws", async () => {
       process.env.UPSTASH_REDIS_REST_URL = "https://example.upstash.io";
       process.env.UPSTASH_REDIS_REST_TOKEN = "token-abc";
       const error = jest.spyOn(console, "error").mockImplementation(() => {});
@@ -159,6 +161,132 @@ describe("rate-limit", () => {
       mockUpstash(async () => ({ success: true }));
       const { clientIp } = await import("@/lib/rate-limit");
       expect(clientIp(new Headers())).toBe("unknown");
+    });
+  });
+
+  describe("rateLimit: what a change to the limiter must leave as it is", () => {
+    type RateLimit = typeof import("@/lib/rate-limit").rateLimit;
+    type Kind = Parameters<RateLimit>[0];
+
+    const KINDS: { kind: Kind; limit: number }[] = [
+      { kind: "otp-send", limit: 5 },
+      { kind: "otp-verify", limit: 10 },
+      { kind: "cv-download", limit: 30 },
+      { kind: "access-request", limit: 8 },
+      { kind: "contact", limit: 4 },
+      { kind: "updates-subscribe", limit: 5 },
+      { kind: "updates-confirm", limit: 10 },
+    ];
+    const EMAIL = "visitor@example.com";
+    const ADDRESS = "203.0.113.7";
+    const STORE = "https://example.upstash.io";
+    const KEY = "token-abc";
+    const CONSOLE = ["log", "info", "warn", "error", "debug", "trace"] as const;
+
+    const written = (): string =>
+      CONSOLE.flatMap((method) => jest.mocked(console[method]).mock.calls.flat())
+        .map((value) => inspect(value, { depth: null }))
+        .join("\n");
+    const check = async (
+      rateLimit: RateLimit,
+      kind: Kind,
+      who: string,
+      times: number,
+    ): Promise<boolean[]> => {
+      const answers: boolean[] = [];
+      for (let i = 0; i < times; i += 1) answers.push(await rateLimit(kind, who));
+      return answers;
+    };
+    const settings = (cause: string): void => {
+      (process.env as Record<string, string>).NODE_ENV = "production";
+      if (cause === "no-credentials") return;
+      process.env.UPSTASH_REDIS_REST_URL = STORE;
+      process.env.UPSTASH_REDIS_REST_TOKEN = KEY;
+    };
+    const inProduction = async (cause: string, store: LimitImpl): Promise<RateLimit> => {
+      settings(cause);
+      mockUpstash(store);
+      return (await import("@/lib/rate-limit")).rateLimit;
+    };
+
+    beforeEach(() => {
+      for (const method of CONSOLE) jest.spyOn(console, method).mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it("lets 50 requests through without a line outside production when there are no credentials", async () => {
+      mockUpstash(async () => ({ success: false }));
+      const { rateLimit } = await import("@/lib/rate-limit");
+      await expect(check(rateLimit, "otp-send", EMAIL, 50)).resolves.not.toContain(false);
+      expect(written()).toBe("");
+    });
+
+    describe("with a store that answers", () => {
+      const store = jest.fn<ReturnType<LimitImpl>, [string]>();
+
+      it.each(KINDS)("gives the store's answer for $kind and writes no line", async ({ kind }) => {
+        const rateLimit = await inProduction("store", store.mockResolvedValue({ success: true }));
+        await expect(check(rateLimit, kind, EMAIL, 50)).resolves.not.toContain(false);
+        store.mockResolvedValue({ success: false });
+        await expect(check(rateLimit, kind, EMAIL, 2)).resolves.toEqual([false, false]);
+        store.mockResolvedValue({ success: true });
+        await expect(rateLimit(kind, EMAIL)).resolves.toBe(true);
+        expect(written()).toBe("");
+      });
+
+      it.each(["cacheBlock", "denyList"])(
+        "keeps a refusal the store gives with the reason %s, and writes no line",
+        async (reason) => {
+          const rateLimit = await inProduction("store", async () => ({ success: false, reason }));
+          await expect(check(rateLimit, "otp-send", EMAIL, 6)).resolves.not.toContain(true);
+          expect(written()).toBe("");
+        },
+      );
+
+      it("gives the store every kind's own limit over ten minutes, under its own prefix", async () => {
+        process.env.UPSTASH_REDIS_REST_URL = STORE;
+        process.env.UPSTASH_REDIS_REST_TOKEN = KEY;
+        const { ratelimitCtor } = mockUpstash(async () => ({ success: true }));
+        const { rateLimit } = await import("@/lib/rate-limit");
+        for (const { kind } of KINDS) await rateLimit(kind, ADDRESS);
+        const windows = ratelimitCtor.slidingWindow.mock.calls;
+        expect(windows).toEqual(KINDS.map(({ limit }) => [limit, "10 m"]));
+        const prefixes = ratelimitCtor.mock.calls.map(([options]) => options.prefix);
+        expect(prefixes).toEqual(KINDS.map(({ kind }) => `rl:${kind}`));
+      });
+    });
+
+    describe("with the real limiter package and a store that never answers", () => {
+      type Package = typeof import("@upstash/ratelimit");
+      type Store = ConstructorParameters<Package["Ratelimit"]>[0]["redis"];
+
+      const real = (): Package => jest.requireActual<Package>("@upstash/ratelimit");
+      const never = (): Promise<never> => new Promise<never>(() => {});
+      const silent: Store = { evalsha: never, get: never, set: never };
+
+      beforeEach(() => {
+        jest.useFakeTimers();
+      });
+
+      it("is told allowed with the reason timeout after five seconds, and not before", async () => {
+        const { Ratelimit } = real();
+        const limiter = new Ratelimit({
+          redis: silent,
+          limiter: Ratelimit.slidingWindow(5, "10 m"),
+          prefix: "rl:otp-send",
+          analytics: false,
+        });
+        const settled = jest.fn();
+        const answer = limiter.limit(EMAIL);
+        void answer.then(settled);
+        await jest.advanceTimersByTimeAsync(4999);
+        expect(settled).not.toHaveBeenCalled();
+        await jest.advanceTimersByTimeAsync(1);
+        await expect(answer).resolves.toMatchObject({ success: true, reason: "timeout" });
+      });
     });
   });
 });
