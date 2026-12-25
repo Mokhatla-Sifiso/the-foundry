@@ -34,6 +34,10 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  agentRules: false,
+  experimental: {
+    agentUpgrade: false,
+  },
   outputFileTracingIncludes: {
     "/api/cv": ["./private/cv/**/*"],
   },
