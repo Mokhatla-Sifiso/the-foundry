@@ -1,3 +1,5 @@
+import { inspect } from "node:util";
+
 type LimitResult = { success: boolean };
 type LimitImpl = (id: string) => Promise<LimitResult>;
 
@@ -35,7 +37,7 @@ describe("rate-limit", () => {
     process.env = ORIGINAL_ENV;
   });
 
-  describe("rateLimit: no credentials (fail-open)", () => {
+  describe("rateLimit: no credentials", () => {
     it("returns true when no Upstash/KV credentials are configured", async () => {
       const { ratelimitCtor } = mockUpstash(async () => ({ success: false }));
       const { rateLimit } = await import("@/lib/rate-limit");
@@ -118,7 +120,7 @@ describe("rate-limit", () => {
       ]);
     });
 
-    it("fails open (returns true) when the limiter throws", async () => {
+    it("lets the first request through (returns true) when the limiter throws", async () => {
       process.env.UPSTASH_REDIS_REST_URL = "https://example.upstash.io";
       process.env.UPSTASH_REDIS_REST_TOKEN = "token-abc";
       const error = jest.spyOn(console, "error").mockImplementation(() => {});
@@ -159,6 +161,284 @@ describe("rate-limit", () => {
       mockUpstash(async () => ({ success: true }));
       const { clientIp } = await import("@/lib/rate-limit");
       expect(clientIp(new Headers())).toBe("unknown");
+    });
+  });
+
+  describe("rateLimit: counting in server memory when the store is not used", () => {
+    type RateLimit = typeof import("@/lib/rate-limit").rateLimit;
+    type Kind = Parameters<RateLimit>[0];
+
+    const CAUSES = ["no-credentials", "error:UrlError", "error:UpstashError", "timeout"];
+    const KINDS: { kind: Kind; limit: number }[] = [
+      { kind: "otp-send", limit: 5 },
+      { kind: "otp-verify", limit: 10 },
+      { kind: "cv-download", limit: 30 },
+      { kind: "access-request", limit: 8 },
+      { kind: "contact", limit: 4 },
+      { kind: "updates-subscribe", limit: 5 },
+      { kind: "updates-confirm", limit: 10 },
+    ];
+    const EMAIL = "visitor@example.com";
+    const ADDRESS = "203.0.113.7";
+    const STORE = "https://example.upstash.io";
+    const KEY = "token-abc";
+    const MESSAGE = `command failed: ["evalsha","rl:otp-send:${EMAIL}","${ADDRESS}"] at ${STORE} with ${KEY}`;
+    const PRIVATE = [EMAIL, ADDRESS, "example.upstash.io", KEY, "command failed", "evalsha"];
+    const CONSOLE = ["log", "info", "warn", "error", "debug", "trace"] as const;
+    const failure = (name: string): Error => Object.assign(new Error(MESSAGE), { name });
+
+    const upTo = (limit: number): boolean[] => [...Array<boolean>(limit).fill(true), false];
+    const lines = (cause: string, kind: Kind, limit: number): string[][] =>
+      upTo(limit).map((allowed) => [
+        `[rate-limit] store not used, counted in server memory: cause=${cause} kind=${kind} allowed=${allowed}`,
+      ]);
+    const written = (): string =>
+      CONSOLE.flatMap((method) => jest.mocked(console[method]).mock.calls.flat())
+        .map((value) => inspect(value, { depth: null }))
+        .join("\n");
+    const check = async (
+      rateLimit: RateLimit,
+      kind: Kind,
+      who: string,
+      times: number,
+    ): Promise<boolean[]> => {
+      const answers: boolean[] = [];
+      for (let i = 0; i < times; i += 1) answers.push(await rateLimit(kind, who));
+      return answers;
+    };
+    const settings = (cause: string): void => {
+      (process.env as Record<string, string>).NODE_ENV = "production";
+      if (cause === "no-credentials") return;
+      process.env.UPSTASH_REDIS_REST_URL = STORE;
+      process.env.UPSTASH_REDIS_REST_TOKEN = KEY;
+    };
+    const inProduction = async (cause: string, store?: LimitImpl): Promise<RateLimit> => {
+      settings(cause);
+      const slow: LimitImpl = async () => ({ success: true, reason: "timeout" });
+      const failing: LimitImpl = async () => {
+        throw failure("UpstashError");
+      };
+      const { redisCtor } = mockUpstash(store ?? (cause === "timeout" ? slow : failing));
+      if (cause === "error:UrlError") {
+        redisCtor.mockImplementation(() => {
+          throw failure("UrlError");
+        });
+      }
+      return (await import("@/lib/rate-limit")).rateLimit;
+    };
+
+    beforeEach(() => {
+      for (const method of CONSOLE) jest.spyOn(console, method).mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    describe.each(CAUSES)("cause %s", (cause) => {
+      it.each(KINDS)("lets $limit $kind checks through and refuses the next", async (policy) => {
+        const rateLimit = await inProduction(cause);
+        const answers = await check(rateLimit, policy.kind, EMAIL, policy.limit + 1);
+        expect(answers).toEqual(upTo(policy.limit));
+      });
+
+      it.each(KINDS)("writes one line for each $kind check", async ({ kind, limit }) => {
+        const rateLimit = await inProduction(cause);
+        await check(rateLimit, kind, EMAIL, limit + 1);
+        expect(jest.mocked(console.error).mock.calls).toEqual(lines(cause, kind, limit));
+      });
+
+      it("writes no email address, network address, store address, key or error message", async () => {
+        const rateLimit = await inProduction(cause);
+        await check(rateLimit, "otp-send", EMAIL, 6);
+        await check(rateLimit, "otp-send", ADDRESS, 6);
+        expect(console.error).toHaveBeenCalledTimes(12);
+        for (const secret of PRIVATE) expect(written()).not.toContain(secret);
+      });
+
+      it("lets exactly 5 of twenty code requests started together through", async () => {
+        const rateLimit = await inProduction(cause);
+        const together = Array.from({ length: 20 }, () => rateLimit("otp-send", EMAIL));
+        expect((await Promise.all(together)).filter(Boolean)).toHaveLength(5);
+      });
+    });
+
+    it.each([
+      ["a string", `connect failed for ${EMAIL} at ${ADDRESS}`],
+      ["a plain object with a name", { name: EMAIL, message: MESSAGE }],
+      ["null", null],
+      ["undefined", undefined],
+    ])(
+      "names the cause error:unknown and writes nothing private when %s is thrown",
+      async (_, thrown) => {
+        const rateLimit = await inProduction("store", async () => {
+          throw thrown;
+        });
+        await expect(check(rateLimit, "otp-send", EMAIL, 6)).resolves.toEqual(upTo(5));
+        expect(jest.mocked(console.error).mock.calls).toEqual(
+          lines("error:unknown", "otp-send", 5),
+        );
+        for (const secret of PRIVATE) expect(written()).not.toContain(secret);
+      },
+    );
+
+    it("lets the person through again after ten minutes, and not before", async () => {
+      jest.useFakeTimers({ now: new Date("2026-12-25T00:00:00Z") });
+      const rateLimit = await inProduction("no-credentials");
+      await expect(check(rateLimit, "otp-send", EMAIL, 6)).resolves.toEqual(upTo(5));
+      jest.setSystemTime(new Date("2026-12-25T00:09:59Z"));
+      await expect(rateLimit("otp-send", EMAIL)).resolves.toBe(false);
+      jest.setSystemTime(new Date("2026-12-25T00:10:00Z"));
+      await expect(rateLimit("otp-send", EMAIL)).resolves.toBe(true);
+    });
+
+    it("does not count a refused check, so trying again does not lengthen the wait", async () => {
+      jest.useFakeTimers({ now: new Date("2026-12-25T00:00:00Z") });
+      const rateLimit = await inProduction("no-credentials");
+      await check(rateLimit, "otp-send", EMAIL, 5);
+      jest.setSystemTime(new Date("2026-12-25T00:05:00Z"));
+      await expect(check(rateLimit, "otp-send", EMAIL, 5)).resolves.not.toContain(true);
+      jest.setSystemTime(new Date("2026-12-25T00:10:00Z"));
+      await expect(check(rateLimit, "otp-send", EMAIL, 6)).resolves.toEqual(upTo(5));
+    });
+
+    it("keeps a count for each person and for each kind", async () => {
+      const rateLimit = await inProduction("no-credentials");
+      await expect(check(rateLimit, "otp-send", EMAIL, 6)).resolves.toEqual(upTo(5));
+      await expect(check(rateLimit, "otp-send", "other@example.com", 6)).resolves.toEqual(upTo(5));
+      await expect(check(rateLimit, "updates-subscribe", EMAIL, 6)).resolves.toEqual(upTo(5));
+      await expect(rateLimit("otp-send", EMAIL)).resolves.toBe(false);
+    });
+
+    it("forgets the first person after 5001 different people, and not the latest", async () => {
+      const rateLimit = await inProduction("no-credentials");
+      await expect(check(rateLimit, "otp-send", "person-0", 6)).resolves.toEqual(upTo(5));
+      for (let i = 1; i <= 5000; i += 1) await rateLimit("otp-send", `person-${i}`);
+      await expect(check(rateLimit, "otp-send", "person-5000", 5)).resolves.toEqual(upTo(4));
+      await expect(rateLimit("otp-send", "person-0")).resolves.toBe(true);
+    });
+
+    it("forgets the person not seen for the longest time first", async () => {
+      const rateLimit = await inProduction("no-credentials");
+      await check(rateLimit, "otp-send", "person-0", 5);
+      await check(rateLimit, "otp-send", "person-1", 5);
+      for (let i = 2; i <= 4999; i += 1) await rateLimit("otp-send", `person-${i}`);
+      await expect(rateLimit("otp-send", "person-0")).resolves.toBe(false);
+      await rateLimit("otp-send", "person-5000");
+      await expect(rateLimit("otp-send", "person-0")).resolves.toBe(false);
+      await expect(rateLimit("otp-send", "person-1")).resolves.toBe(true);
+    });
+
+    it("says in the one warning that requests are counted in server memory", async () => {
+      const rateLimit = await inProduction("no-credentials");
+      await check(rateLimit, "otp-send", EMAIL, 2);
+      expect(console.warn).toHaveBeenCalledTimes(1);
+      const warning = jest.mocked(console.warn).mock.calls[0]?.[0];
+      expect(warning).toContain(
+        "No Upstash/KV credentials found; requests are counted in server memory only.",
+      );
+      expect(warning).not.toContain("NOT rate limited");
+    });
+
+    it("lets 50 requests through without a line outside production when there are no credentials", async () => {
+      mockUpstash(async () => ({ success: false }));
+      const { rateLimit } = await import("@/lib/rate-limit");
+      await expect(check(rateLimit, "otp-send", EMAIL, 50)).resolves.not.toContain(false);
+      expect(written()).toBe("");
+    });
+
+    describe("with a store that answers", () => {
+      const store = jest.fn<ReturnType<LimitImpl>, [string]>();
+
+      it.each(KINDS)("gives the store's answer for $kind and writes no line", async ({ kind }) => {
+        const rateLimit = await inProduction("store", store.mockResolvedValue({ success: true }));
+        await expect(check(rateLimit, kind, EMAIL, 50)).resolves.not.toContain(false);
+        store.mockResolvedValue({ success: false });
+        await expect(check(rateLimit, kind, EMAIL, 2)).resolves.toEqual([false, false]);
+        store.mockResolvedValue({ success: true });
+        await expect(rateLimit(kind, EMAIL)).resolves.toBe(true);
+        expect(written()).toBe("");
+      });
+
+      it.each(KINDS)(
+        "does not count the store's $kind traffic: after 50 allowed answers and a failure, $limit pass",
+        async ({ kind, limit }) => {
+          const rateLimit = await inProduction("store", store.mockResolvedValue({ success: true }));
+          await check(rateLimit, kind, EMAIL, 50);
+          store.mockRejectedValue(failure("UpstashError"));
+          await expect(check(rateLimit, kind, EMAIL, limit + 1)).resolves.toEqual(upTo(limit));
+        },
+      );
+
+      it("takes the store's answer again, without a line, once the store is back", async () => {
+        const rateLimit = await inProduction(
+          "store",
+          store.mockRejectedValue(failure("UpstashError")),
+        );
+        await expect(check(rateLimit, "otp-send", EMAIL, 6)).resolves.toEqual(upTo(5));
+        store.mockResolvedValue({ success: true });
+        await expect(check(rateLimit, "otp-send", EMAIL, 50)).resolves.not.toContain(false);
+        store.mockResolvedValue({ success: false });
+        await expect(rateLimit("otp-send", "other@example.com")).resolves.toBe(false);
+        expect(console.error).toHaveBeenCalledTimes(6);
+      });
+
+      it("gives the store every kind's own limit over ten minutes, under its own prefix", async () => {
+        process.env.UPSTASH_REDIS_REST_URL = STORE;
+        process.env.UPSTASH_REDIS_REST_TOKEN = KEY;
+        const { ratelimitCtor } = mockUpstash(async () => ({ success: true }));
+        const { rateLimit } = await import("@/lib/rate-limit");
+        for (const { kind } of KINDS) await rateLimit(kind, ADDRESS);
+        const windows = ratelimitCtor.slidingWindow.mock.calls;
+        expect(windows).toEqual(KINDS.map(({ limit }) => [limit, "10 m"]));
+        const prefixes = ratelimitCtor.mock.calls.map(([options]) => options.prefix);
+        expect(prefixes).toEqual(KINDS.map(({ kind }) => `rl:${kind}`));
+      });
+    });
+
+    describe("with the real limiter package and a store that never answers", () => {
+      type Package = typeof import("@upstash/ratelimit");
+      type Store = ConstructorParameters<Package["Ratelimit"]>[0]["redis"];
+
+      const real = (): Package => jest.requireActual<Package>("@upstash/ratelimit");
+      const never = (): Promise<never> => new Promise<never>(() => {});
+      const silent: Store = { evalsha: never, get: never, set: never };
+
+      beforeEach(() => {
+        jest.useFakeTimers();
+      });
+
+      it("is told allowed with the reason timeout after five seconds, and not before", async () => {
+        const { Ratelimit } = real();
+        const limiter = new Ratelimit({
+          redis: silent,
+          limiter: Ratelimit.slidingWindow(5, "10 m"),
+          prefix: "rl:otp-send",
+          analytics: false,
+        });
+        const settled = jest.fn();
+        const answer = limiter.limit(EMAIL);
+        void answer.then(settled);
+        await jest.advanceTimersByTimeAsync(4999);
+        expect(settled).not.toHaveBeenCalled();
+        await jest.advanceTimersByTimeAsync(1);
+        await expect(answer).resolves.toMatchObject({ success: true, reason: "timeout" });
+      });
+
+      it("counts in memory while the package waits: 5 code requests pass, the 6th does not", async () => {
+        settings("timeout");
+        jest.doMock("@upstash/redis", () => ({ Redis: jest.fn(() => silent) }));
+        jest.doMock("@upstash/ratelimit", real);
+        const { rateLimit } = await import("@/lib/rate-limit");
+        const answers: boolean[] = [];
+        for (let i = 0; i < 6; i += 1) {
+          const answer = rateLimit("otp-send", EMAIL);
+          await jest.advanceTimersByTimeAsync(5000);
+          answers.push(await answer);
+        }
+        expect(answers).toEqual(upTo(5));
+        expect(jest.mocked(console.error).mock.calls).toEqual(lines("timeout", "otp-send", 5));
+      });
     });
   });
 });
