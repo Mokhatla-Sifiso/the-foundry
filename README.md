@@ -29,9 +29,10 @@ not block the merge, so whoever merges reads the results first. Each check fails
   request adds and removes more than 400 lines. The `package-lock.json` in the top folder is not
   counted, and the log names it.
 - **Dependency audit:** the audit of the packages the live site ships with reports an advisory
-  rated high or critical, or could not be asked or read. It reads the advisories that `npm audit`
-  knows of, so a passed audit does not mean that no weakness is known. An advisory published by
-  others can fail it on a day when nothing has changed.
+  rated high or critical, or could not be asked or read. It covers the packages the live site
+  ships with. Packages used only to build or test the site are not covered. It reads the
+  advisories that `npm audit` knows of, so a passed audit does not mean that no weakness is known.
+  An advisory published by others can fail it on a day when nothing has changed.
 - **Secret scan** (`.github/workflows/secret-scan.yml`, called by `ci.yml`): something that looks
   like a secret is found in the text files of the commits of the change. Before it reads them,
   every run proves that the scanner, with its built-in rules, catches a made-up key in the form of
@@ -47,10 +48,11 @@ GitHub's own secret scanning and push protection are also switched on for this r
 
 ## How a change reaches the live site
 
-There is no separate release step: every merge to `main` is deployed.
+There is no separate release step: every merge to `main` is deployed. GitHub does not enforce the
+steps below.
 
-1. A change is made on a short-lived branch and opened as a pull request against `main`. Nothing is
-   pushed to `main` directly.
+1. A change is made on a short-lived branch and opened as a pull request against `main`. By the
+   project's rule nothing is pushed to `main` directly.
 2. The pipeline runs on the pull request, and Vercel builds its preview.
 3. The pull request is merged by squashing, once every check has passed on its latest commit and
    its description records a security approval for that commit.
@@ -61,9 +63,9 @@ There is no separate release step: every merge to `main` is deployed.
    live site runs the merged commit. The next change is merged after the run on `main` has passed
    and the live site has been read.
 
-After every update of `next`, `react` or `react-dom`, the site is also walked in a browser and its
-scroll positions are compared with the version before: links home, Back, Forward and links within
-a page, at two screen sizes.
+Before an update of `next`, `react` or `react-dom` is merged, the site is also walked in a browser
+on a local build, and its scroll positions are compared with the version before: links home, Back,
+Forward and links within a page, at two screen sizes.
 
 ## Rollback
 
@@ -72,18 +74,23 @@ Not yet tried on this project.
 The DevOps engineer who owns the hosting connection carries out both steps.
 
 Before every merge, the deployment that is live at that moment is written down as the one to go
-back to, and Vercel's own record is read to confirm it. After the merge, the new deployment and the
-live site are read within 15 minutes.
+back to, and Vercel's own record is read to confirm it. The new deployment and the live site are
+read within 15 minutes of the deployment going live.
 
 1. **Put the earlier deployment back on the live address.** On the project's overview in Vercel,
    select **Instant Rollback** on the Production Deployment tile, choose the deployment, and
-   **Confirm Rollback**; or run `vercel rollback <deployment-url>`. On Vercel's Hobby plan, which
-   this project is on, only the deployment that was live immediately before can be chosen.
-   Environment variables changed since that deployment was built are not applied to it.
+   **Confirm Rollback**; or run `vercel rollback <deployment-url>`. On the plan this project is on,
+   only the deployment that was live immediately before can be chosen. Environment variables
+   changed since that deployment was built are not applied to it. A rollback changes the code that
+   is live, not the database.
 2. **Restore normal service.** After a rollback Vercel stops putting new merges on the live address.
    When the fault has been corrected on `main`, promote the corrected deployment: select **Manage**
    on the Production Deployment tile, choose it, and **Confirm**; or run
    `vercel promote <deployment-url>`. New merges then go live by themselves again.
+
+A rollback also takes back every correction made since that deployment, security corrections
+included. The DevSecOps manager is told before it is made, or at once after it when the site is
+down.
 
 Where the fault is older than the deployment before, it is undone by a pull request that reverts
 it, merged like any other change.
