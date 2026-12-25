@@ -25,15 +25,21 @@ jest.setTimeout(30_000);
 const lines = (count: number, word: string): string =>
   Array.from({ length: count }, (_, i) => `${word} ${i}\n`).join("");
 
-function checkOut(change: Record<string, string | Buffer | null>, merged = true): string {
+type Change = Record<string, string | Buffer | { moved: string } | null | false>;
+
+function checkOut(change: Change, merged = true): string {
   const dir = path.join(ROOM, `check-out-${(made += 1)}`);
   const git = (...args: string[]): string =>
-    execFileSync("git", args, { cwd: dir, env: ENV, encoding: "utf8" });
-  const write = (files: Record<string, string | Buffer | null>): void => {
+    execFileSync("git", args, { cwd: dir, env: ENV, encoding: "utf8", timeout: 20_000 });
+  const write = (files: Change): void => {
     for (const [name, text] of Object.entries(files)) {
       mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
-      if (text === null) git("mv", "moved-from.txt", name);
-      else writeFileSync(path.join(dir, name), text);
+      if (text === false) git("rm", "--quiet", name);
+      else if (text === null) git("mv", "moved-from.txt", name);
+      else if (typeof text === "object" && "moved" in text) {
+        git("mv", "moved-from.txt", name);
+        writeFileSync(path.join(dir, name), text.moved);
+      } else writeFileSync(path.join(dir, name), text);
     }
     git("add", "--all");
     git("commit", "--quiet", "--message", "change");
@@ -62,7 +68,9 @@ function run(dir: string, title?: string): { passed: boolean; output: string } {
     cwd: dir,
     env,
     encoding: "utf8",
+    timeout: 20_000,
   });
+  if (result.error) throw result.error;
   return { passed: result.status === 0, output: `${result.stdout}\n${result.stderr}` };
 }
 
@@ -108,6 +116,7 @@ describe("pull request shape: the title", () => {
     "feature: a type that is not in the list",
     "fix(): an empty scope",
     "fix(Api): a capital in the scope",
+    "fix(aPi): a capital inside the scope",
     "fix( api): a scope that starts with a space",
     " fix: a space in front",
     "fix: two lines\nfeat: the second",
@@ -141,7 +150,7 @@ describe("pull request shape: the size", () => {
   const cut = lines(100, "kept");
   const binary = Buffer.from([0, 1, 2, 0, 255, 0, 10, 0]);
 
-  it.each([
+  it.each<[string, boolean, string, Change]>([
     [
       "400 lines, 200 added and 200 removed",
       true,
@@ -175,6 +184,21 @@ describe("pull request shape: the size", () => {
       true,
       "400",
       { "new.txt": lines(400, "new"), "moved-to.txt": null },
+    ],
+    [
+      "401 lines when 40 of them are in a file that is moved and changed",
+      false,
+      "401",
+      {
+        "new.txt": lines(361, "new"),
+        "moved-to.txt": { moved: lines(30, "moved") + lines(20, "changed") },
+      },
+    ],
+    [
+      "401 lines when 300 of them are a file that is deleted",
+      false,
+      "401",
+      { "new.txt": lines(101, "new"), "kept.txt": false },
     ],
     [
       "401 lines of a migration",
