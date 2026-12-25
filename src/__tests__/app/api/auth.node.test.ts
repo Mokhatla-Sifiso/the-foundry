@@ -97,6 +97,10 @@ describe("the library's own routes, which no page uses", () => {
     const named = /toNextJsHandler|auth\.handler|auth\/client["']|["']\.\/client["']/;
     expect(SITE.filter((file) => named.test(readFileSync(file, "utf8")))).toEqual([]);
   });
+
+  it("is the only file git tracks in its folder", () => {
+    expect(SITE.filter((file) => file.startsWith("src/app/api/auth/"))).toEqual([ROUTE]);
+  });
 });
 
 describe("the library inside the server", () => {
