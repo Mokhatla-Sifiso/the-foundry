@@ -209,4 +209,28 @@ describe("db (the one look without an address)", () => {
       new Error("made up"),
     ]);
   });
+
+  it.each([
+    { VERCEL: "1", VERCEL_ENV: "production" },
+    { NEXT_PHASE: "phase-production-build" },
+    { GITHUB_ACTIONS: "true" },
+    {},
+  ])("answers the same when the only settings are %j", async (settings) => {
+    process.env = { ...settings } as NodeJS.ProcessEnv;
+    expect(await look("_runtimeDataModel", "user")).toEqual([undefined, new Error(WORDS)]);
+    expect(made).toEqual([]);
+  });
+
+  it("reads no setting but DATABASE_URL", async () => {
+    const read: (string | symbol)[] = [];
+    for (const settings of [{}, { DATABASE_URL: "postgres://user:pass@host/db" }]) {
+      process.env = new Proxy(settings as NodeJS.ProcessEnv, {
+        get: (held, name) => (read.push(name), Reflect.get(held, name)),
+        has: (held, name) => (read.push(name), Reflect.has(held, name)),
+        ownKeys: (held) => (read.push("every name"), Reflect.ownKeys(held)),
+      });
+      await look("_runtimeDataModel", "user", "_runtimeDataModel");
+    }
+    expect([...new Set(read)]).toEqual(["DATABASE_URL"]);
+  });
 });
