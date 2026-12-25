@@ -1,4 +1,5 @@
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
+import { readFileSync } from "node:fs";
 
 interface Seen {
   fault?: string;
@@ -131,5 +132,17 @@ describe("the sign-in settings with the real database file and the real client",
       status: 86,
       signal: null,
     });
+  });
+});
+
+describe("the sign-in library", () => {
+  it("is better-auth 1.7.30 exactly, in package.json and in the lock", () => {
+    const { dependencies } = JSON.parse(readFileSync("package.json", "utf8"));
+    const { packages } = JSON.parse(readFileSync("package-lock.json", "utf8"));
+    expect([
+      dependencies["better-auth"],
+      packages[""].dependencies["better-auth"],
+      packages["node_modules/better-auth"].version,
+    ]).toEqual(["1.7.30", "1.7.30", "1.7.30"]);
   });
 });
