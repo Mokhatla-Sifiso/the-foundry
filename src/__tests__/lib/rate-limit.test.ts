@@ -340,6 +340,132 @@ describe("rate-limit", () => {
       expect(warning).not.toContain("NOT rate limited");
     });
 
+    describe("forgetting a key ten minutes after its last counted request", () => {
+      const MINUTE = 60_000;
+      const OTHER = "other@example.com";
+      const outage = (): jest.Mock<ReturnType<LimitImpl>, [string]> =>
+        jest.fn<ReturnType<LimitImpl>, [string]>().mockRejectedValueOnce(failure("UpstashError"));
+      const pause = (minutes: number): void => {
+        jest.setSystemTime(Date.now() + minutes * MINUTE);
+      };
+      let held: () => string[];
+
+      beforeEach(() => {
+        jest.useFakeTimers({ now: new Date("2026-12-25T00:00:00Z") });
+        held = () => [];
+        const set = Map.prototype.set;
+        jest.spyOn(Map.prototype, "set").mockImplementation(function (
+          this: Map<string, unknown>,
+          key: unknown,
+          value: unknown,
+        ) {
+          const counted = KINDS.some(({ kind }) => String(key).startsWith(`${kind}:`));
+          if (counted) held = () => [...this.keys()];
+          return set.call(this, key, value);
+        });
+      });
+
+      it.each(KINDS)(
+        "holds the key of one $kind check for ten minutes and then nothing, with no further check",
+        async ({ kind }) => {
+          const rateLimit = await inProduction("no-credentials");
+          await rateLimit(kind, EMAIL);
+          jest.advanceTimersByTime(10 * MINUTE - 1);
+          expect(held()).toEqual([`${kind}:${EMAIL}`]);
+          jest.advanceTimersByTime(1);
+          expect(held()).toEqual([]);
+          expect(jest.getTimerCount()).toBe(0);
+        },
+      );
+
+      it("keeps a key in its window, with its count, when another key's time comes", async () => {
+        const rateLimit = await inProduction("no-credentials");
+        await rateLimit("otp-send", EMAIL);
+        jest.advanceTimersByTime(4 * MINUTE);
+        await check(rateLimit, "otp-send", OTHER, 5);
+        expect(held()).toEqual([`otp-send:${EMAIL}`, `otp-send:${OTHER}`]);
+        jest.advanceTimersByTime(6 * MINUTE);
+        expect(held()).toEqual([`otp-send:${OTHER}`]);
+        await expect(rateLimit("otp-send", OTHER)).resolves.toBe(false);
+        jest.advanceTimersByTime(4 * MINUTE - 1);
+        expect(held()).toEqual([`otp-send:${OTHER}`]);
+        jest.advanceTimersByTime(1);
+        expect(held()).toEqual([]);
+        expect(jest.getTimerCount()).toBe(0);
+      });
+
+      it("does not hold a refused person longer however often they try, and holds a counted one longer", async () => {
+        const rateLimit = await inProduction("no-credentials");
+        await check(rateLimit, "otp-send", EMAIL, 5);
+        await rateLimit("otp-send", OTHER);
+        for (let minute = 1; minute <= 9; minute += 1) {
+          jest.advanceTimersByTime(MINUTE);
+          await expect(rateLimit("otp-send", EMAIL)).resolves.toBe(false);
+        }
+        await expect(rateLimit("otp-send", OTHER)).resolves.toBe(true);
+        expect(jest.getTimerCount()).toBeLessThanOrEqual(held().length);
+        jest.advanceTimersByTime(MINUTE);
+        expect(held()).toEqual([`otp-send:${OTHER}`]);
+        jest.advanceTimersByTime(9 * MINUTE - 1);
+        expect(held()).toEqual([`otp-send:${OTHER}`]);
+        jest.advanceTimersByTime(1);
+        expect(held()).toEqual([]);
+      });
+
+      it("removes every key past its time at anybody's check when no timer has fired, wherever it stands", async () => {
+        const rateLimit = await inProduction("no-credentials");
+        await check(rateLimit, "otp-send", EMAIL, 5);
+        await rateLimit("updates-confirm", EMAIL);
+        pause(1);
+        await rateLimit("otp-send", OTHER);
+        pause(1);
+        await expect(rateLimit("otp-send", EMAIL)).resolves.toBe(false);
+        pause(8);
+        await rateLimit("contact", ADDRESS);
+        expect(held()).toEqual([`otp-send:${OTHER}`, `contact:${ADDRESS}`]);
+      });
+
+      it("removes a key left from an outage at the first check the store answers, and gives the store's answer", async () => {
+        const rateLimit = await inProduction(
+          "store",
+          outage().mockResolvedValue({ success: false }),
+        );
+        await expect(rateLimit("otp-send", EMAIL)).resolves.toBe(true);
+        expect(held()).toEqual([`otp-send:${EMAIL}`]);
+        pause(10);
+        await expect(rateLimit("otp-send", OTHER)).resolves.toBe(false);
+        expect(held()).toEqual([]);
+      });
+
+      it("holds a key that was pushed out and counted again for ten minutes from the new count", async () => {
+        const rateLimit = await inProduction("no-credentials");
+        await rateLimit("otp-send", EMAIL);
+        jest.advanceTimersByTime(MINUTE);
+        for (let i = 1; i <= 5000; i += 1) await rateLimit("otp-send", `person-${i}`);
+        expect(held()).not.toContain(`otp-send:${EMAIL}`);
+        jest.advanceTimersByTime(4 * MINUTE);
+        await rateLimit("otp-send", EMAIL);
+        jest.advanceTimersByTime(10 * MINUTE - 1);
+        expect(held()).toEqual([`otp-send:${EMAIL}`]);
+        jest.advanceTimersByTime(1);
+        expect(held()).toEqual([]);
+        expect(jest.getTimerCount()).toBe(0);
+      });
+
+      it("writes nothing when a check or the timer removes a key", async () => {
+        const store = outage().mockRejectedValueOnce(failure("UpstashError"));
+        const rateLimit = await inProduction("store", store.mockResolvedValue({ success: true }));
+        await rateLimit("otp-send", EMAIL);
+        pause(5);
+        await rateLimit("otp-send", ADDRESS);
+        for (const method of CONSOLE) jest.mocked(console[method]).mockClear();
+        pause(5);
+        await rateLimit("otp-send", OTHER);
+        jest.advanceTimersByTime(10 * MINUTE);
+        expect(written()).toBe("");
+      });
+    });
+
     it("lets 50 requests through without a line outside production when there are no credentials", async () => {
       mockUpstash(async () => ({ success: false }));
       const { rateLimit } = await import("@/lib/rate-limit");
