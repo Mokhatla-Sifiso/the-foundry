@@ -246,7 +246,7 @@ App Router, RSC-by-default. Client components are explicitly `"use client"` (all
 - `/recruiter` → `app/recruiter/page.tsx` (client state machine). Public entry, gated content.
 - `/legal/privacy`, `/legal/cookies`, `/legal/terms` → static legal pages via `LegalLayout`.
 - `/sitemap.xml` → `app/sitemap.ts`; `/robots.txt` → `app/robots.ts`.
-- **API** (`app/api/**/route.ts`): `auth/[...all]` (answers 404 to GET/POST; no page uses the library's own addresses, and the site calls the library inside the server), `admin/whitelist` (GET/POST, admin-only), `privacy/consent` (POST), and the recruiter set: `session` (GET), `signout` (POST), `screen` (POST), `account` (DELETE), `data` (GET export), `signup/start` & `signup/verify` (POST), `signin/start` & `signin/verify` (POST).
+- **API** (`app/api/**/route.ts`): `auth/[...all]` (answers 404 to GET/POST; no page uses the library's own addresses, and the site calls the library inside the server), `admin/whitelist` (GET/POST, admin-only), `privacy/consent` (POST), and the recruiter set: `session` (GET), `signout` (POST), `screen` (POST), `account` (DELETE), `data` (GET export), `signup/start` & `signup/verify` (POST), `signin/start` & `signin/verify` (POST). Also `version` (GET only, not stored): answers `{ "status": "ok", "commit": … }` with the deployed commit from `VERCEL_GIT_COMMIT_SHA`, or `unknown`; it reads nothing from the request and loads no other module.
 
 `robots.ts` disallows `/api/` and `/recruiter` (personal/stateful, no SEO value); allows everything else; points to the sitemap.
 
