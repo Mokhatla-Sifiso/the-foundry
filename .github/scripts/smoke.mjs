@@ -54,8 +54,12 @@ async function read(path) {
       signal: AbortSignal.timeout(LIMIT_MS),
     });
     return { status: answer.status, headers: answer.headers, body: await answer.text() };
-  } catch {
-    return null;
+  } catch (error) {
+    if (error?.name === "TimeoutError") {
+      return { failed: `no answer within ${LIMIT_MS / 1000} seconds` };
+    }
+    const code = /^[A-Z_]+$/.test(error?.cause?.code ?? "") ? ` (${error.cause.code})` : "";
+    return { failed: `no answer, the connection failed${code}` };
   }
 }
 
@@ -94,13 +98,12 @@ let found = null;
 for (let attempt = 1; attempt <= TRIES; attempt += 1) {
   answer = await read(VERSION);
   found = deployed(answer);
-  const said = found ? `commit ${found}` : `status ${answer?.status}, no well-formed commit`;
-  const gave = answer ? said : `no answer within ${LIMIT_MS / 1000} seconds`;
-  console.log(`Try ${attempt} of ${TRIES}: ${base}${VERSION} gave ${gave}`);
+  const said = found ? `commit ${found}` : `status ${answer.status}, no usable commit`;
+  console.log(`Try ${attempt} of ${TRIES}: ${base}${VERSION} gave ${answer.failed ?? said}`);
   if (!found || found === "unknown" || found === expected || attempt === TRIES) break;
   await new Promise((resolve) => setTimeout(resolve, wait));
 }
-if (answer) {
+if (!answer.failed) {
   report(found === expected, VERSION, "the commit is the expected one");
   nine(VERSION, answer.headers);
 } else {
@@ -109,7 +112,7 @@ if (answer) {
 
 for (const [path, gated] of PAGES) {
   const page = await read(path);
-  if (!page) {
+  if (page.failed) {
     report(false, path, "cannot be reached");
     continue;
   }
