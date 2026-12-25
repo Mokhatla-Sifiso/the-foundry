@@ -56,7 +56,7 @@ The project is intentionally comment-free across every source file, apart from t
 
 **Auth / data / email**
 
-- **better-auth `^1.6.20`**: email-OTP plugin, Prisma adapter, `nextCookies` plugin, Next.js catch-all handler.
+- **better-auth `^1.6.20`**: email-OTP plugin, Prisma adapter, `nextCookies` plugin, called inside the server only.
 - **prisma `^7.8.0`** + **@prisma/client `^7.8.0`** + **@prisma/adapter-neon `^7.8.0`** + **@neondatabase/serverless `^1.1.0`**: Prisma 7 (breaking: no `url` in `schema.prisma`; driver-adapter required; `prisma.config.ts` replaces config in schema).
 - **Neon Postgres**: serverless Postgres (EU-West-2 in production).
 - **resend `^6.14.0`**: transactional email (the OTP code).
@@ -246,7 +246,7 @@ App Router, RSC-by-default. Client components are explicitly `"use client"` (all
 - `/recruiter` → `app/recruiter/page.tsx` (client state machine). Public entry, gated content.
 - `/legal/privacy`, `/legal/cookies`, `/legal/terms` → static legal pages via `LegalLayout`.
 - `/sitemap.xml` → `app/sitemap.ts`; `/robots.txt` → `app/robots.ts`.
-- **API** (`app/api/**/route.ts`): `auth/[...all]` (BetterAuth catch-all GET/POST), `admin/whitelist` (GET/POST, admin-only), `privacy/consent` (POST), and the recruiter set: `session` (GET), `signout` (POST), `screen` (POST), `account` (DELETE), `data` (GET export), `signup/start` & `signup/verify` (POST), `signin/start` & `signin/verify` (POST). Also `version` (GET only, not stored): answers `{ "status": "ok", "commit": … }` with the deployed commit from `VERCEL_GIT_COMMIT_SHA`, or `unknown`; it reads nothing from the request and loads no other module.
+- **API** (`app/api/**/route.ts`): `auth/[...all]` (answers 404 to GET/POST; no page uses the library's own addresses, and the site calls the library inside the server), `admin/whitelist` (GET/POST, admin-only), `privacy/consent` (POST), and the recruiter set: `session` (GET), `signout` (POST), `screen` (POST), `account` (DELETE), `data` (GET export), `signup/start` & `signup/verify` (POST), `signin/start` & `signin/verify` (POST). Also `version` (GET only, not stored): answers `{ "status": "ok", "commit": … }` with the deployed commit from `VERCEL_GIT_COMMIT_SHA`, or `unknown`; it reads nothing from the request and loads no other module.
 
 `robots.ts` disallows `/api/` and `/recruiter` (personal/stateful, no SEO value); allows everything else; points to the sitemap.
 
@@ -469,7 +469,7 @@ The most substantial subsystem: a passwordless, email-OTP recruiter access flow 
 - `user.additionalFields.name` is `{ type:"string", required:false, input:false }`. **required:false + input:false is deliberate**: making `name` required broke OTP sign-in (the schema default is `""`, filled later from the signup form/whitelist).
 - `session`: `expiresIn: 14 days`, `updateAge: 1 day`, `cookieCache: { enabled:true, maxAge: 5 min }`.
 - `plugins`: `emailOTP({ otpLength:6, expiresIn: 5 min, allowedAttempts:5, overrideDefaultEmailVerification:true, sendVerificationOTP → sendOtpEmail(email, otp) })`, then `nextCookies()`.
-- The Next handler: `app/api/auth/[...all]/route.ts` = `toNextJsHandler(auth.handler)` (exports GET/POST).
+- The catch-all route `app/api/auth/[...all]/route.ts` answers 404 to GET and POST and imports nothing: no page uses the library's own addresses, and the site calls the library inside the server.
 - **Client** (`lib/auth/client.ts`): `createAuthClient({ baseURL: NEXT_PUBLIC_AUTH_URL ?? "/", plugins:[emailOTPClient()] })`; re-exports `useSession`, `signOut`.
 
 ### 17.2 The client state machine (`app/recruiter/page.tsx`)
@@ -6248,9 +6248,19 @@ function errorResponse(err: unknown): Response {
 ### `src/app/api/auth/[...all]/route.ts`
 
 ```typescript
-import { toNextJsHandler } from "better-auth/next-js";
-import { auth } from "@/lib/auth/server";
-export const { GET, POST } = toNextJsHandler(auth.handler);
+export const dynamic = "force-dynamic";
+
+function closed(): Response {
+  return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+}
+
+export function GET(): Response {
+  return closed();
+}
+
+export function POST(): Response {
+  return closed();
+}
 ```
 
 ### `src/app/api/privacy/consent/route.ts`
