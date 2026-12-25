@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PRODUCTION_SITE_URL } from "@/lib/site-url";
+import nextConfig from "../../../next.config";
 
 type Answer = { status?: number; headers?: Record<string, string>; body?: string; cut?: true };
 type Site = Record<string, Answer[]>;
@@ -134,6 +135,12 @@ afterAll(async () => {
 describe("smoke test after a deployment", () => {
   it("carries the address of the live site", () => {
     expect(readFileSync(SCRIPT, "utf8")).toContain(PRODUCTION_SITE_URL);
+  });
+
+  it("names the same headers as the site's settings", async () => {
+    const rules = (await nextConfig.headers?.()) ?? [];
+    const named = rules.flatMap((rule) => rule.headers.map((header) => header.key));
+    expect(named.sort()).toEqual(Object.keys(NINE).sort());
   });
 
   it("passes on a sound site, with one GET for each address and no cookie", async () => {
