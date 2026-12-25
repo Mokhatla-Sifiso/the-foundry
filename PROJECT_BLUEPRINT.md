@@ -1269,15 +1269,84 @@ jobs:
 ````markdown
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## The project
+
+The site runs on [Vercel](https://vercel.com) and is live at <https://www.mzwakhemokhatla.co.za>.
+The Vercel project is connected to this repository.
+
+- **Host:** Vercel. It deploys `main` to the live address after every merge.
+- **Preview:** the deployment Vercel builds for a pull request. A preview is not public: it opens
+  only after signing in to Vercel.
+- **Kind of project:** not yet decided (a web front end on a host, a service, a service with a
+  database, or a container).
+
+## The pipeline
+
+`.github/workflows/ci.yml` runs on every pull request and on every push to `main`, with the Node.js
+version named in `.nvmrc`. A pull request is not merged until every check has passed on its latest
+commit. Each check refuses a change when:
+
+- **Install** (`npm ci`): `package.json` and the lock file do not agree.
+- **Type-check** (`npx tsc --noEmit`): there is a type error.
+- **Lint** (`npm run lint`): ESLint reports an error or a warning.
+- **Format check** (`npm run format:check`): a file the command covers is not formatted.
+- **Tests** (`npm run test:coverage`): a test fails, or coverage of `src/lib/` or `src/hooks/` is
+  below 80% of lines, statements and functions, or below 70% of branches.
+- **Build** (`npm run build`): the production build fails.
+- **Pull request shape:** the title is not a conventional one, or the pull request changes more than
+  400 lines. `package-lock.json` is not counted.
+- **Dependency audit:** a package the live site needs has a known advisory rated high or critical.
+- **Secret scan:** a secret is found in the commits of the change.
+
+A second secret scan reads the whole history on a schedule. Dependabot opens pull requests for
+package and GitHub Actions updates once a week; each goes through the same checks as any other
+change.
+
+## How a change reaches the live site
+
+There is no separate release step: every merge to `main` is deployed.
+
+1. A change is made on a short-lived branch and opened as a pull request against `main`. Nothing is
+   pushed to `main` directly.
+2. The pipeline runs on the pull request, and Vercel builds its preview.
+3. The pull request is merged by squashing, once every check has passed on its latest commit and
+   its description records a security approval for that commit.
+4. Vercel builds the new commit on `main` and puts it on the live address.
+5. The pipeline runs again on `main`, and `.github/workflows/smoke.yml` reads the live site. It only
+   sends `GET` requests and submits nothing. The next change is merged after both have passed.
+
+## Rollback
+
+Not yet tried on this project.
+
+The DevOps engineer who owns the hosting connection carries out both steps.
+
+1. **Put the earlier deployment back on the live address.** On the project's overview in Vercel,
+   select **Instant Rollback** on the Production Deployment tile, choose the deployment, and
+   **Confirm Rollback**; or run `vercel rollback <deployment-url>`. On Vercel's Hobby plan, which
+   this project is on, only the deployment that was live immediately before can be chosen.
+   Environment variables changed since that deployment was built are not applied to it.
+2. **Restore normal service.** After a rollback Vercel stops putting new merges on the live address.
+   When the fault has been corrected on `main`, promote the corrected deployment: select **Manage**
+   on the Production Deployment tile, choose it, and **Confirm**; or run
+   `vercel promote <deployment-url>`. New merges then go live by themselves again.
+
+Where the fault is older than the deployment before, it is undone by a pull request that reverts
+it, merged like any other change.
+
+## Exceptions
+
+No exception to these rules is recorded for this project. An exception is written here with its
+reason and the name of the founder, Mzwakhe Mokhatla, who allowed it.
+
 ## Custom domain (v1 launch)
 
-The canonical URL used by `sitemap.xml`, `robots.txt`, OG metadata, and the
-JSON-LD Person schema reads from a single source: `src/lib/site-url.ts`.
-Priority order:
+The canonical URL used by `sitemap.xml`, `robots.txt`, OG metadata, the
+JSON-LD schema and email links comes from one place: `src/lib/site-url.ts`.
 
-1. `NEXT_PUBLIC_SITE_URL` (set this in Vercel once a custom domain is
-   attached, e.g. `https://mzwakhe.dev`).
-2. `VERCEL_PROJECT_PRODUCTION_URL` (Vercel injects on production builds).
+1. Production (`VERCEL_ENV=production`): always `https://www.mzwakhemokhatla.co.za`.
+   Page requests that reach a `*.vercel.app` production host are redirected there (308).
+2. `NEXT_PUBLIC_SITE_URL` (local builds).
 3. `VERCEL_URL` (preview deployments).
 4. `http://localhost:3000` for local dev.
 
@@ -1290,45 +1359,84 @@ Priority order:
    - `NEXT_PUBLIC_SITE_URL` = `https://your-domain` (all environments).
    - `BETTER_AUTH_URL` = the same value (production only).
 4. Update `RESEND_FROM` to a sender on your verified domain.
-5. Redeploy. Visit `/sitemap.xml` and `/robots.txt`: they should now
+5. Redeploy. Visit `/sitemap.xml` and `/robots.txt`. They should now
    reference the custom domain.
+
+## Visitor analytics (optional, consent-gated)
+
+Daily visitors and page views run on Google Analytics 4, gated behind the
+cookie banner. It is off until you supply a Measurement ID: no script, no
+cookies, and the CSP stays fully locked down. Leave `NEXT_PUBLIC_GA_MEASUREMENT_ID`
+blank to keep it off.
+
+1. In **Google Analytics → Admin → Data streams**, create a Web stream for the
+   domain and copy the **Measurement ID** (`G-XXXXXXXXXX`).
+2. In **Vercel → Settings → Environment Variables**, set
+   `NEXT_PUBLIC_GA_MEASUREMENT_ID` = that ID (all environments), then redeploy.
+3. GA now loads **only** for visitors who accept the "Analytics" cookie
+   category. Withdrawing consent disables it and clears its cookies. Read the
+   numbers in the GA dashboard (Reports → Realtime / Engagement → Pages).
+
+To verify: set the ID, open the site and click **Accept all**. A `_ga` cookie
+appears and the visit shows up in GA Realtime within a few seconds.
+
+## Launch updates (the upgrades gate)
+
+"Notify me when the updates are done" stores sign-ups in Neon and emails through Resend. Before
+it works in production:
+
+1. Apply the `update_subscriber` migration with [the runbook](docs/runbooks/prisma-migrations.md).
+2. In **Vercel → Settings → Environment Variables**, set `CRON_SECRET` for Production (letters
+   and digits, 16 or more), then redeploy. The daily cron in `vercel.json` sends it to
+   `/api/updates/purge`, which deletes sign-ups left unconfirmed for 7 days, as the privacy
+   policy promises.
+3. Check that `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (or the `KV_REST_API_*`
+   pair) are set, or the sign-up form is not rate limited.
 
 ## Recruiter auth setup
 
 The `/recruiter` flow is wired to BetterAuth + Prisma + Neon Postgres + Resend.
 
 1. Copy `.env.example` to `.env.local` and fill in:
-   - **DATABASE_URL** / **DIRECT_URL**: Neon pooled + direct connection strings.
+   - **DATABASE_URL** / **DIRECT_URL**: Neon pooled and direct connection strings.
    - **BETTER_AUTH_SECRET**: `openssl rand -base64 32`.
    - **RESEND_API_KEY** + **RESEND_FROM**: verified sender from your Resend domain.
+   - **RECRUITER_BYPASS_EMAILS** + **RECRUITER_BYPASS_UNTIL**: a time-boxed escape from the
+     work-email check, for walking the journey with a personal address. It expires on
+     `RECRUITER_BYPASS_UNTIL` regardless. Leave both blank to keep it off. Never grant admin for
+     this: admin skips the CV entitlement and makes every gate untestable.
 2. Apply the schema and seed the admin whitelist:
    ```bash
-   npx prisma migrate deploy   # or `npx prisma db push` for a first-time setup
+   npx prisma migrate deploy
    npx prisma db seed
    ```
+   The schema is versioned in `prisma/migrations`. A database created earlier with `db push` is
+   adopted once with a baseline; see [docs/runbooks/prisma-migrations.md](docs/runbooks/prisma-migrations.md).
    `mokhatla.mzwakhe@gmail.com` (Mzwakhe Mokhatla) is seeded as the founding admin.
    Additional admins can be added via `POST /api/admin/whitelist { email, name }`
    from any signed-in admin session.
 
 ## Getting Started
 
-First, run the development server:
+Use the Node.js version named in `.nvmrc` and install the packages from the lock file:
+
+```bash
+npm ci
+```
+
+Then run the development server:
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+You can start editing the page by modifying `src/app/page.tsx`. The page auto-updates as you edit the file.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The site's font is [Onest](https://github.com/googlefonts/onest). Its files are kept in this
+repository under `src/app/fonts`, with their licence, and are loaded from
+`src/app/fonts/onest.module.css`. No font is downloaded when the site is built.
 
 ## Learn More
 
