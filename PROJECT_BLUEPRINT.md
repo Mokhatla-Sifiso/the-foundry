@@ -56,7 +56,7 @@ The project is intentionally comment-free across every source file, apart from t
 
 **Auth / data / email**
 
-- **better-auth `^1.6.20`**: email-OTP plugin, Prisma adapter, `nextCookies` plugin, called inside the server only.
+- **better-auth `1.7.30`**: email-OTP plugin, Prisma adapter, `nextCookies` plugin, called inside the server only.
 - **prisma `^7.8.0`** + **@prisma/client `^7.8.0`** + **@prisma/adapter-neon `^7.8.0`** + **@neondatabase/serverless `^1.1.0`**: Prisma 7 (breaking: no `url` in `schema.prisma`; driver-adapter required; `prisma.config.ts` replaces config in schema).
 - **Neon Postgres**: serverless Postgres (EU-West-2 in production).
 - **resend `^6.14.0`**: transactional email (the OTP code).
@@ -531,7 +531,7 @@ Flow:
 
 ### 17.8 The DB client (`lib/db.ts`)
 
-A **lazy singleton Proxy** over `PrismaClient`. On first property access it constructs `new PrismaClient({ adapter: new PrismaNeon({ connectionString: DATABASE_URL }), log:["warn","error"] })`, stored on `globalThis` (avoids exhausting connections during dev HMR). Throws a clear error if `DATABASE_URL` is unset. The Proxy binds methods to the real client. This lazy pattern also means importing `db` never crashes at build time when env is absent.
+A **lazy singleton Proxy** over `PrismaClient`. On first property access it constructs `new PrismaClient({ adapter: new PrismaNeon({ connectionString: DATABASE_URL }), log:["warn","error"] })`, stored on `globalThis` (avoids exhausting connections during dev HMR). Throws a clear error if `DATABASE_URL` is unset, with one exception: while no client exists and `DATABASE_URL` is unset, the one name `_runtimeDataModel` answers `undefined`, because better-auth from 1.7 looks at the client when it is loaded. Every other name still throws. The Proxy binds methods to the real client. This lazy pattern also means importing `db` never crashes at build time when env is absent.
 
 ---
 
@@ -600,11 +600,13 @@ Enterprise-grade consent + data-subject rights, tuned for GDPR / CCPA / POPIA.
 
 ## 23. CI/CD (`.github/workflows/ci.yml`)
 
-On every push to `main` and on every pull request, whatever its target, two jobs run, and on a pull request a third (below). The `ci` job (Ubuntu, the Node version in `.nvmrc`, npm cache, 10-min timeout) runs, in order: `npm ci` → `npx tsc --noEmit` → `npm run lint` → `npm run format:check` → `npm run test:coverage` (enforces the lib/hooks gates) → `npm run build`. The `secret-scan` job calls `.github/workflows/secret-scan.yml`. A newer run cancels an older one on the same pull request; a run on `main` is never cancelled by a newer one. Every action in both files is fixed to a full commit with a version label, each checkout step leaves no token behind, and both workflows have `permissions: contents: read`.
+On every push to `main` and on every pull request, whatever its target, three jobs run, and on a pull request a fourth (below). The `ci` job (Ubuntu, the Node version in `.nvmrc`, npm cache, 10-min timeout) runs, in order: `npm ci` → `npx tsc --noEmit` → `npm run lint` → `npm run format:check` → `npm run test:coverage` (enforces the lib/hooks gates) → `npm run build`. The `secret-scan` job calls `.github/workflows/secret-scan.yml`. A newer run cancels an older one on the same pull request; a run on `main` is never cancelled by a newer one. Every action in both files is fixed to a full commit with a version label, each checkout step leaves no token behind, and both workflows have `permissions: contents: read`.
 
 The secret scan reads the text files of each change, in its commits and only those: a pull request from its base to its head, a push to `main` from the commit before it to the new one. It prints how many commits it reads and fails on none, on a finding, and on a scan that does not finish. It fetches gitleaks 8.30.1 on the runner and checks it against a fixed checksum before unpacking. It runs with the scanner's built-in rules only: a `.gitleaks.toml`, a `.gitleaksignore` or a `.gitattributes` anywhere in the repository, or the variables `GITLEAKS_CONFIG` and `GITLEAKS_CONFIG_TOML`, fail the job, because each could hide a line from the scan. Before it reads the change, each run proves on a throwaway repository that the scanner, with those rules, catches a made-up key in the form of a GitHub token: in the last commit, in an earlier commit taken out again, typed in while making a merge commit, and in that repository's whole history, while the same history without the key passes. The made-up key is joined from two halves while the job runs, so no file holds it whole. For a finding, the log names the rule, file, line and commit, and leaves out the value found in the file; a key placed in the name of a file would show. Not read for secrets: the paths the built-in list skips (among them `package-lock.json`, `node_modules`, pictures, fonts, PDF and office files), any other file git treats as binary, commit messages and the text of pull requests. The history of the project as a whole is not scanned by this job.
 
-On pull requests a `pull-request-shape` job also runs `.github/scripts/pull-request-shape.mjs`. It fails a title that is not `type(scope): what changed` with a conventional type (the scope and a `!` are optional), and a change of more than 400 added and removed lines. Lines in files named `package-lock.json` are not counted; a picture, font or other binary file counts nothing and is named in the log. It does not read the description, commit messages or branch name. The title reaches the script only through the `PR_TITLE` environment variable. Because `edited` is a trigger, any edit of a title or description starts all the jobs again and cancels the run in progress. Nothing on GitHub blocks a merge when a job fails.
+On pull requests a `pull-request-shape` job also runs `.github/scripts/pull-request-shape.mjs`. It fails a title that is not `type(scope): what changed` with a conventional type (the scope and a `!` are optional), and a change of more than 400 added and removed lines. Only the `package-lock.json` in the top folder is left out of the count, and the log names it with its number of lines; one in any other folder is counted like every other file. A picture, font or other binary file counts nothing and is named in the log. It does not read the description, commit messages or branch name. The title reaches the script only through the `PR_TITLE` environment variable. Because `edited` is a trigger, any edit of a title or description starts all the jobs again and cancels the run in progress. Nothing on GitHub blocks a merge when a job fails.
+
+A `production-audit` job ("Dependency audit") runs `.github/scripts/production-audit.mjs` on both events. In a temporary folder it cuts a copy of the lock file down to what `dependencies` brings, installing nothing, and fails if the list differs from `package-lock.json` or lacks a package it needs. It then audits a known vulnerable package, which the answer must rate critical, to show that the service answers, and then the list. A high or critical advisory fails it, and so does an audit it could not ask or read. There is no ignore list. It reads the advisories that `npm audit` knows of, so a passed audit does not mean that no weakness is known. Packages under `devDependencies`, used only to build or test the site, are not covered. A newly published advisory can fail it when nothing has changed.
 
 ---
 
@@ -713,7 +715,7 @@ Useful: `npm run typecheck`, `npm run test`, `npm run test:coverage`, `npm run l
     "@neondatabase/serverless": "^1.1.0",
     "@prisma/adapter-neon": "^7.8.0",
     "@prisma/client": "^7.8.0",
-    "better-auth": "^1.6.20",
+    "better-auth": "1.7.30",
     "framer-motion": "^12.40.0",
     "lenis": "^1.3.23",
     "next": "16.5.3",
@@ -1154,6 +1156,26 @@ jobs:
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: node .github/scripts/pull-request-shape.mjs
+
+  production-audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+
+      - name: Audit the production packages
+        run: node .github/scripts/production-audit.mjs
 ```
 
 ### `.github/workflows/secret-scan.yml`
@@ -2289,6 +2311,9 @@ function createClient(): PrismaClient {
 }
 export const db: PrismaClient = new Proxy({} as PrismaClient, {
   get(_target, prop, receiver) {
+    if (prop === "_runtimeDataModel" && !globalForPrisma.prisma && !process.env.DATABASE_URL) {
+      return undefined;
+    }
     if (!globalForPrisma.prisma) globalForPrisma.prisma = createClient();
     const value = Reflect.get(globalForPrisma.prisma, prop, receiver);
     return typeof value === "function" ? value.bind(globalForPrisma.prisma) : value;
