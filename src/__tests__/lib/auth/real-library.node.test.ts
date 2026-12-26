@@ -382,6 +382,8 @@ describe("the four code addresses when the mail is not sent, on the live setting
     expect(codes).toHaveLength(9);
     for (const held of [ADA, "Ada Made-Up", "could not deliver", ...codes])
       expect(lines.join("\n")).not.toContain(held);
-    expect(lines.filter((line) => line.includes("Failed to run background task"))).toHaveLength(8);
+    const failed = lines.filter((line) => line.includes("Failed to run background task"));
+    expect(failed).toHaveLength(8);
+    for (const line of failed) expect(line).toContain("Mail not sent (sign-in code): no answer");
   });
 });
