@@ -1,7 +1,9 @@
 import { Resend } from "resend";
+import { MailNotSentError, whyRefused } from "@/lib/mail-error";
 import { SITE_URL } from "@/lib/site-url";
 
 const FROM = process.env.RESEND_FROM ?? "Mzwakhe Mokhatla <noreply@example.com>";
+const MAIL = "updates confirmation";
 
 let resend: Resend | null | undefined;
 function client(): Resend | null {
@@ -75,9 +77,9 @@ export async function sendConfirmation(to: string, links: LinkSet): Promise<void
       console.warn(`[updates-email] RESEND_API_KEY missing. To ${to} | ${subject}\n${text}`);
       return;
     }
-    throw new Error("RESEND_API_KEY missing");
+    throw new MailNotSentError(MAIL, "no key", "RESEND_API_KEY missing");
   }
-  const result = await c.emails.send({
+  const mail = {
     from: FROM,
     to,
     subject,
@@ -87,6 +89,7 @@ export async function sendConfirmation(to: string, links: LinkSet): Promise<void
       "List-Unsubscribe": `<${links.oneClickUrl}>`,
       "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
     },
-  });
-  if (result.error) throw new Error(result.error.message);
+  };
+  const result = await c.emails.send(mail).catch(() => null);
+  if (!result || result.error) throw new MailNotSentError(MAIL, whyRefused(result?.error));
 }

@@ -1,9 +1,11 @@
 import { Resend } from "resend";
 import { SITE } from "@/lib/constants";
+import { MailNotSentError, whyRefused } from "@/lib/mail-error";
 import { SITE_URL } from "@/lib/site-url";
 import { GUEST_GRANT_HOURS, formatGrantExpiry, resourceLabel } from "./resources";
 
 const FROM = process.env.RESEND_FROM ?? "Mzwakhe Mokhatla <noreply@example.com>";
+const MAIL = "access request";
 
 let resend: Resend | null | undefined;
 function client(): Resend | null {
@@ -26,15 +28,17 @@ async function send(
       console.warn(`[access-email] RESEND_API_KEY missing. To ${to} | ${subject}\n${text}`);
       return;
     }
-    throw new Error("RESEND_API_KEY missing");
+    throw new MailNotSentError(MAIL, "no key", "RESEND_API_KEY missing");
   }
-  const result = await c.emails.send({ from: FROM, to, subject, text, html, replyTo });
+  const mail = { from: FROM, to, subject, text, html, replyTo };
+  const result = await c.emails.send(mail).catch(() => null);
+  if (!result) throw new MailNotSentError(MAIL, whyRefused());
   if (result.error) {
     if (process.env.NODE_ENV !== "production") {
       console.warn(`[access-email] send to ${to} failed: ${result.error.message}`);
       return;
     }
-    throw new Error(result.error.message);
+    throw new MailNotSentError(MAIL, whyRefused(result.error));
   }
 }
 
