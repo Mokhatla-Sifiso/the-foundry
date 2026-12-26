@@ -260,6 +260,7 @@ App Router, RSC-by-default. Client components are explicitly `"use client"` (all
 - **`StructuredData()`** injects two JSON-LD `<script type="application/ld+json">` blocks: a **Person** (name, url, image, email, telephone, jobTitle, description, PostalAddress Pretoria/South Africa, `worksFor` MTN + Accenture, `knowsAbout` skill list) and a **WebSite**.
 - **`RootLayout`** renders `<html lang="en" className={onest.variable} data-scroll-behavior="smooth" suppressHydrationWarning>` → `<head>` with `<ThemeScript />` + `<StructuredData />` → `<body>` with the `#loader` markup, `<Loader />`, `<ConsentProvider>{children}<ConsentBanner /></ConsentProvider>`, and `<Toaster />`.
 - **`suppressHydrationWarning` on `<html>` is load-bearing** (see Section 11): the pre-hydration `ThemeScript` sets `data-theme` on `<html>`, which React's SSR output doesn't contain; without the suppress, React throws a hydration mismatch that cascades into an `insertBefore` NotFoundError.
+- **`data-scroll-behavior="smooth"` on `<html>` is load-bearing:** `globals.css` sets smooth scrolling, and without this attribute the framework's own scroll after a page change is animated and a link home can end at the bottom of the page.
 
 ---
 
@@ -601,7 +602,7 @@ Enterprise-grade consent + data-subject rights, tuned for GDPR / CCPA / POPIA.
 
 On every push to `main` and on every pull request, whatever its target, three jobs run, and on a pull request a fourth (below). The `ci` job (Ubuntu, the Node version in `.nvmrc`, npm cache, 10-min timeout) runs, in order: `npm ci` → `npx tsc --noEmit` → `npm run lint` → `npm run format:check` → `npm run test:coverage` (enforces the lib/hooks gates) → `npm run build`. The `secret-scan` job calls `.github/workflows/secret-scan.yml`. A newer run cancels an older one on the same pull request; a run on `main` is never cancelled by a newer one. Every action in both files is fixed to a full commit with a version label, each checkout step leaves no token behind, and both workflows have `permissions: contents: read`.
 
-The secret scan reads the text files of each change, in its commits and only those: a pull request from its base to its head, a push to `main` from the commit before it to the new one. It prints how many commits it reads and fails on none, on a finding, and on a scan that does not finish. It fetches gitleaks 8.30.1 on the runner and checks it against a fixed checksum before unpacking. It runs with the scanner's built-in rules only: a `.gitleaks.toml`, a `.gitleaksignore` or a `.gitattributes` anywhere in the repository, or the variables `GITLEAKS_CONFIG` and `GITLEAKS_CONFIG_TOML`, fail the job, because each could hide a line from the scan. Before it reads the change, each run proves on a throwaway repository that those rules catch a made-up key: in the last commit, in an earlier commit taken out again, typed in while making a merge commit, and in that repository's whole history, while the same history without the key passes. The made-up key is joined from two halves while the job runs, so no file holds it whole. The log names rule, file, line and commit of a finding, never the value. Not read for secrets: the paths the built-in list skips (among them `package-lock.json`, `node_modules`, pictures, fonts, PDF and office files), any other file git treats as binary, commit messages and the text of pull requests. The history of the project as a whole is not scanned by this job.
+The secret scan reads the text files of each change, in its commits and only those: a pull request from its base to its head, a push to `main` from the commit before it to the new one. It prints how many commits it reads and fails on none, on a finding, and on a scan that does not finish. It fetches gitleaks 8.30.1 on the runner and checks it against a fixed checksum before unpacking. It runs with the scanner's built-in rules only: a `.gitleaks.toml`, a `.gitleaksignore` or a `.gitattributes` anywhere in the repository, or the variables `GITLEAKS_CONFIG` and `GITLEAKS_CONFIG_TOML`, fail the job, because each could hide a line from the scan. Before it reads the change, each run proves on a throwaway repository that the scanner, with those rules, catches a made-up key in the form of a GitHub token: in the last commit, in an earlier commit taken out again, typed in while making a merge commit, and in that repository's whole history, while the same history without the key passes. The made-up key is joined from two halves while the job runs, so no file holds it whole. For a finding, the log names the rule, file, line and commit, and leaves out the value found in the file; a key placed in the name of a file would show. Not read for secrets: the paths the built-in list skips (among them `package-lock.json`, `node_modules`, pictures, fonts, PDF and office files), any other file git treats as binary, commit messages and the text of pull requests. The history of the project as a whole is not scanned by this job.
 
 On pull requests a `pull-request-shape` job also runs `.github/scripts/pull-request-shape.mjs`. It fails a title that is not `type(scope): what changed` with a conventional type (the scope and a `!` are optional), and a change of more than 400 added and removed lines. Only the `package-lock.json` in the top folder is left out of the count, and the log names it with its number of lines; one in any other folder is counted like every other file. A picture, font or other binary file counts nothing and is named in the log. It does not read the description, commit messages or branch name. The title reaches the script only through the `PR_TITLE` environment variable. Because `edited` is a trigger, any edit of a title or description starts all the jobs again and cancels the run in progress. Nothing on GitHub blocks a merge when a job fails.
 
@@ -1364,15 +1365,114 @@ jobs:
 ````markdown
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## The project
+
+The site runs on [Vercel](https://vercel.com) and is live at <https://www.mzwakhemokhatla.co.za>.
+The Vercel project is connected to this repository.
+
+- **Host:** Vercel. It deploys `main` to the live address after every merge.
+- **Preview:** the deployment Vercel builds for a pull request. A preview is not public: it opens
+  only after signing in to Vercel.
+- **Kind of project:** not yet decided (a web front end on a host, a service, a service with a
+  database, or a container).
+
+## The pipeline
+
+`.github/workflows/ci.yml` runs on every pull request and on every push to `main`, with the Node.js
+version named in `.nvmrc`. The rule of the project is that a pull request is not merged until every
+check has passed on its latest commit. GitHub does not enforce that rule here: a failed check does
+not block the merge, so whoever merges reads the results first. Each check fails when:
+
+- **Install** (`npm ci`): `package.json` and the lock file do not agree.
+- **Type-check** (`npx tsc --noEmit`): there is a type error.
+- **Lint** (`npm run lint`): ESLint reports an error or a warning.
+- **Format check** (`npm run format:check`): a file the command covers is not formatted.
+- **Tests** (`npm run test:coverage`): a test fails, or coverage of `src/lib/` or `src/hooks/` is
+  below 80% of lines, statements and functions, or below 70% of branches.
+- **Build** (`npm run build`): the production build fails.
+- **Pull request shape** (on pull requests only): the title is not a conventional one, or the pull
+  request adds and removes more than 400 lines. The `package-lock.json` in the top folder is not
+  counted, and the log names it.
+- **Dependency audit:** the audit of the packages the live site ships with reports an advisory
+  rated high or critical, or could not be asked or read. It covers the packages the live site
+  ships with. Packages used only to build or test the site are not covered. It reads the
+  advisories that `npm audit` knows of, so a passed audit does not mean that no weakness is known.
+  An advisory published by others can fail its next run although nothing in the project has changed.
+- **Secret scan** (`.github/workflows/secret-scan.yml`, called by `ci.yml`): something that looks
+  like a secret is found in the text files of the commits of the change. Before it reads them,
+  every run proves that the scanner, with its built-in rules, catches a made-up key in the form of
+  a GitHub token; a run that cannot prove it is refused as well.
+
+The secret scan reads the text files of the commits of a change and nothing older: it does not
+scan the history of the project. It does not read `package-lock.json`, `node_modules`, pictures,
+fonts, PDF and office files, any other file git treats as binary, commit messages or the text of
+pull requests. For a finding, the log names the rule, file, line and commit, and leaves out the
+value found in the file.
+
+GitHub's own secret scanning and push protection are also switched on for this repository.
+
+## How a change reaches the live site
+
+There is no separate release step: every merge to `main` is deployed. GitHub does not enforce the
+steps below.
+
+1. A change is made on a short-lived branch and opened as a pull request against `main`. By the
+   project's rule nothing is pushed to `main` directly.
+2. The pipeline runs on the pull request, and Vercel builds its preview.
+3. The pull request is merged by squashing, once every check has passed on its latest commit and
+   its description records a security approval for that commit.
+4. Vercel builds the new commit on `main` and puts it on the live address. It does not wait for the
+   pipeline's run on `main`.
+5. The pipeline runs again on `main`. After the deployment the DevOps engineer reads the live site
+   by hand, with `GET` requests only and nothing submitted, and checks at `/api/version` that the
+   live site runs the merged commit. The next change is merged after the run on `main` has passed
+   and the live site has been read.
+
+Before an update of `next`, `react` or `react-dom` is merged, the site is also walked in a browser
+on a local build, and its scroll positions are compared with the version before: links home, Back,
+Forward and links within a page, at two screen sizes.
+
+## Rollback
+
+Not yet tried on this project.
+
+The DevOps engineer who owns the hosting connection carries out both steps.
+
+Before every merge, the deployment that is live at that moment is written down as the one to go
+back to, and Vercel's own record is read to confirm it. The new deployment and the live site are
+read within 15 minutes of the deployment going live.
+
+1. **Put the earlier deployment back on the live address.** On the project's overview in Vercel,
+   select **Instant Rollback** on the Production Deployment tile, choose the deployment, and
+   **Confirm Rollback**; or run `vercel rollback <deployment-url>`. On the plan this project is on,
+   only the deployment that was live immediately before can be chosen. Environment variables
+   changed since that deployment was built are not applied to it. A rollback changes the code that
+   is live, not the database.
+2. **Restore normal service.** After a rollback Vercel stops putting new merges on the live address.
+   When the fault has been corrected on `main`, promote the corrected deployment: select **Manage**
+   on the Production Deployment tile, choose it, and **Confirm**; or run
+   `vercel promote <deployment-url>`. New merges then go live by themselves again.
+
+A rollback also takes back every correction made since that deployment, security corrections
+included. The DevSecOps manager is told before it is made, or at once after it when the site is
+down.
+
+Where the fault is older than the deployment before, it is undone by a pull request that reverts
+it, merged like any other change.
+
+## Exceptions
+
+No exception to these rules is recorded for this project. An exception is written here with its
+reason and the name of the founder, Mzwakhe Mokhatla, who allowed it.
+
 ## Custom domain (v1 launch)
 
-The canonical URL used by `sitemap.xml`, `robots.txt`, OG metadata, and the
-JSON-LD Person schema reads from a single source: `src/lib/site-url.ts`.
-Priority order:
+The canonical URL used by `sitemap.xml`, `robots.txt`, OG metadata, the
+JSON-LD schema and email links comes from one place: `src/lib/site-url.ts`.
 
-1. `NEXT_PUBLIC_SITE_URL` (set this in Vercel once a custom domain is
-   attached, e.g. `https://mzwakhe.dev`).
-2. `VERCEL_PROJECT_PRODUCTION_URL` (Vercel injects on production builds).
+1. Production (`VERCEL_ENV=production`): always `https://www.mzwakhemokhatla.co.za`.
+   Page requests that reach a `*.vercel.app` production host are redirected there (308).
+2. `NEXT_PUBLIC_SITE_URL` (local builds).
 3. `VERCEL_URL` (preview deployments).
 4. `http://localhost:3000` for local dev.
 
@@ -1385,45 +1485,86 @@ Priority order:
    - `NEXT_PUBLIC_SITE_URL` = `https://your-domain` (all environments).
    - `BETTER_AUTH_URL` = the same value (production only).
 4. Update `RESEND_FROM` to a sender on your verified domain.
-5. Redeploy. Visit `/sitemap.xml` and `/robots.txt`: they should now
+5. Redeploy. Visit `/sitemap.xml` and `/robots.txt`. They should now
    reference the custom domain.
+
+## Visitor analytics (optional, consent-gated)
+
+Daily visitors and page views run on Google Analytics 4, gated behind the
+cookie banner. It is off until you supply a Measurement ID: no script, no
+cookies, and the CSP stays fully locked down. Leave `NEXT_PUBLIC_GA_MEASUREMENT_ID`
+blank to keep it off.
+
+1. In **Google Analytics → Admin → Data streams**, create a Web stream for the
+   domain and copy the **Measurement ID** (`G-XXXXXXXXXX`).
+2. In **Vercel → Settings → Environment Variables**, set
+   `NEXT_PUBLIC_GA_MEASUREMENT_ID` = that ID (all environments), then redeploy.
+3. GA now loads **only** for visitors who accept the "Analytics" cookie
+   category. Withdrawing consent disables it and clears its cookies. Read the
+   numbers in the GA dashboard (Reports → Realtime / Engagement → Pages).
+
+To verify: set the ID, open the site and click **Accept all**. A `_ga` cookie
+appears and the visit shows up in GA Realtime within a few seconds.
+
+## Launch updates (the upgrades gate)
+
+"Notify me when the updates are done" stores sign-ups in Neon and emails through Resend. Before
+it works in production:
+
+1. Apply the `update_subscriber` migration with [the runbook](docs/runbooks/prisma-migrations.md).
+2. In **Vercel → Settings → Environment Variables**, set `CRON_SECRET` for Production (letters
+   and digits, 16 or more), then redeploy. The daily cron in `vercel.json` sends it to
+   `/api/updates/purge`, which deletes sign-ups left unconfirmed for 7 days, as the privacy
+   policy promises.
+3. Check that `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (or the `KV_REST_API_*`
+   pair) are set, or the forms fall back to a weaker limit kept in server memory.
 
 ## Recruiter auth setup
 
 The `/recruiter` flow is wired to BetterAuth + Prisma + Neon Postgres + Resend.
 
 1. Copy `.env.example` to `.env.local` and fill in:
-   - **DATABASE_URL** / **DIRECT_URL**: Neon pooled + direct connection strings.
+   - **DATABASE_URL** / **DIRECT_URL**: Neon pooled and direct connection strings.
    - **BETTER_AUTH_SECRET**: `openssl rand -base64 32`.
    - **RESEND_API_KEY** + **RESEND_FROM**: verified sender from your Resend domain.
+   - **RECRUITER_BYPASS_EMAILS** + **RECRUITER_BYPASS_UNTIL**: a time-boxed escape from the
+     work-email check, for walking the journey with a personal address. It expires on
+     `RECRUITER_BYPASS_UNTIL` regardless. Leave both blank to keep it off. Never grant admin for
+     this: admin skips the CV entitlement and makes every gate untestable.
 2. Apply the schema and seed the admin whitelist:
    ```bash
-   npx prisma migrate deploy   # or `npx prisma db push` for a first-time setup
+   npx prisma migrate deploy
    npx prisma db seed
    ```
+   The schema is versioned in `prisma/migrations`. A database created earlier with `db push` is
+   adopted once with a baseline; see [docs/runbooks/prisma-migrations.md](docs/runbooks/prisma-migrations.md).
    `mokhatla.mzwakhe@gmail.com` (Mzwakhe Mokhatla) is seeded as the founding admin.
    Additional admins can be added via `POST /api/admin/whitelist { email, name }`
    from any signed-in admin session.
 
 ## Getting Started
 
-First, run the development server:
+Use the Node.js version named in `.nvmrc` and install the packages from the lock file:
+
+```bash
+npm ci
+```
+
+Then run the development server:
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000) with your browser to see the result. If you
+give the server a host, give `localhost`: a local server started on `127.0.0.1` loops on every
+gated page.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+You can start editing the page by modifying `src/app/page.tsx`. The page auto-updates as you edit the file.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The site's font is [Onest](https://github.com/googlefonts/onest). Its files are kept in this
+repository under `src/app/fonts`, with their licence, and are loaded from
+`src/app/fonts/onest.module.css`. No font is downloaded when the site is built.
 
 ## Learn More
 
