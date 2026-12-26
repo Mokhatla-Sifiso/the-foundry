@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { NavMenu } from "@/components/nav/NavMenu";
 import { Progress } from "@/components/primitives/Progress";
 import { SmoothScroll } from "@/components/primitives/SmoothScroll";
@@ -12,6 +13,10 @@ import { Services } from "@/components/sections/Services";
 import { Statement } from "@/components/sections/Statement";
 import { TransContinental } from "@/components/sections/TransContinental";
 import { Work } from "@/components/sections/Work";
+export const metadata: Metadata = {
+  alternates: { canonical: "/" },
+};
+
 export default function HomePage(): React.ReactElement {
   return (
     <SmoothScroll>
