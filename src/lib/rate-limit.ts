@@ -57,24 +57,29 @@ function getLimiter(kind: Kind): Ratelimit | null {
 }
 
 const MEMORY_MAX_KEYS = 5000;
+const MINUTE_MS = 60_000;
 const memory = new Map<string, { attempts: number[]; expiresAt: number }>();
 let nextSweep: ReturnType<typeof setTimeout> | undefined;
 
 function forgetExpired(): void {
   const now = Date.now();
-  for (const [key, { expiresAt }] of memory) {
-    if (expiresAt <= now) memory.delete(key);
+  for (const [key, { attempts, expiresAt }] of memory) {
+    const clockWentBack = attempts.some((at) => at > now + MINUTE_MS);
+    if (expiresAt <= now || clockWentBack) memory.delete(key);
   }
 }
 
 function scheduleSweep(): void {
   if (nextSweep !== undefined || memory.size === 0) return;
   const due = Math.min(...Array.from(memory.values(), ({ expiresAt }) => expiresAt));
-  nextSweep = setTimeout(() => {
-    nextSweep = undefined;
-    forgetExpired();
-    scheduleSweep();
-  }, due - Date.now());
+  nextSweep = setTimeout(
+    () => {
+      nextSweep = undefined;
+      forgetExpired();
+      scheduleSweep();
+    },
+    Math.min(due - Date.now(), MINUTE_MS),
+  );
   if (typeof nextSweep === "object") nextSweep.unref();
 }
 
