@@ -21,7 +21,6 @@ async function notify(args: {
 }): Promise<void> {
   await notifyOwner(
     "guest",
-    args.email,
     sendGuestRequestToOwner({
       name: args.name,
       email: args.email,

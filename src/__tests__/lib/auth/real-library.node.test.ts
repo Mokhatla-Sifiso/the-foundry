@@ -272,10 +272,10 @@ ROWS.push(
   ["what the library took away", "the cookies of the last step", "", 200, GONE],
 );
 
-const visit = (script: string, steps: unknown): SpawnSyncReturns<string> =>
+const visit = (script: string, steps: unknown, setting = {}): SpawnSyncReturns<string> =>
   spawnSync(process.execPath, ["-e", script], {
     input: JSON.stringify(steps),
-    env: { NODE_ENV: "test", PATH: process.env.PATH },
+    env: { NODE_ENV: "test", PATH: process.env.PATH, ...setting },
     encoding: "utf8",
     timeout: LIMIT_MS,
     killSignal: "SIGKILL",
@@ -310,5 +310,78 @@ describe("the sign-in library as the site calls it, in one visit and in this ord
       status: 86,
       signal: null,
     });
+  });
+});
+
+const CODE_MAIL = `stand(resolve("src/lib/auth/email.ts"), { sendOtpEmail: async (to, otp) => void (code = otp) });`;
+const NO_MAIL = `let mails = 0;
+stand("resend", {
+  Resend: class {
+    emails = {
+      send: async (mail) => {
+        const said = "could not deliver to " + mail.to + ": " + mail.text;
+        noted.push((code = /[0-9]{6}/.exec(mail.text)[0]));
+        if ((mails += 1) === 1) return { data: { id: "mail_1" }, error: null };
+        if (mails % 2) throw new Error(said);
+        return { data: null, error: { message: said } };
+      },
+    };
+  },
+});
+stand(resolve("src/lib/rate-limit.ts"), { rateLimit: async () => true, clientIp: () => "1.2.3.4" });`;
+const LIVE = {
+  NODE_ENV: "production",
+  RESEND_API_KEY: "re_made_up_for_this_test",
+  BETTER_AUTH_SECRET: "a made-up secret of this test, never used anywhere",
+};
+const A_CODE = [expect.stringMatching(/^[0-9]{6}$/)];
+const UNSENT: Row[] = [
+  ["a good address", "/api/recruiter/signup/start", text(person(ADA)), 200, SENT],
+  ["the code of that mail", "the cookies of the last step", "", 200, A_CODE],
+  ["the good code", "/api/recruiter/signup/verify", text(person(ADA, "<code>")), 200, account(ADA)],
+  ...["/api/recruiter/signup", "/api/recruiter/signin", "/api/executive", "/api/guest"].flatMap(
+    (at) =>
+      ["refuses the mail", "cannot be reached"].flatMap((way): Row[] => [
+        [`a mail service that ${way}`, `${at}/start`, text(person(ADA)), 200, SENT],
+        ["the code of that mail", "the cookies of the last step", "", 200, A_CODE],
+      ]),
+  ),
+];
+
+describe("the four code addresses when the mail is not sent, on the live setting", () => {
+  let result: SpawnSyncReturns<string>;
+  let answers: [number, unknown][] = [];
+  let lines: string[] = [];
+
+  beforeAll(() => {
+    result = visit(
+      VISIT.replace(CODE_MAIL, NO_MAIL),
+      UNSENT.map(([, at, sent]) => [at, sent]),
+      LIVE,
+    );
+    const said = result.stdout.trim().split("\n");
+    if (result.status === 0) answers = JSON.parse(said.pop() ?? "[]");
+    lines = [...said, ...result.stderr.split("\n")];
+  }, 2 * LIMIT_MS);
+
+  it("ends by itself, opens no connection and answers every step", () => {
+    expect(VISIT).toContain(CODE_MAIL);
+    expect(result.error).toBeUndefined();
+    expect(result).toMatchObject({ status: 0, signal: null });
+    expect(answers).toHaveLength(UNSENT.length);
+  });
+
+  it.each(
+    UNSENT.map(([name, at, , ...answer], index) => ({ title: `${name} at ${at}`, index, answer })),
+  )("$title", ({ index, answer }) => {
+    expect(answers[index]).toEqual(answer);
+  });
+
+  it("writes that a task failed, and nothing of the person or of the mail", () => {
+    const codes = answers.flatMap(([, body]) => (Array.isArray(body) ? body : []));
+    expect(codes).toHaveLength(9);
+    for (const held of [ADA, "Ada Made-Up", "could not deliver", ...codes])
+      expect(lines.join("\n")).not.toContain(held);
+    expect(lines.filter((line) => line.includes("Failed to run background task"))).toHaveLength(8);
   });
 });
