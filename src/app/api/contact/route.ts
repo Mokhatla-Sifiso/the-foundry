@@ -2,10 +2,8 @@ import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { rateLimit, clientIp } from "@/lib/rate-limit";
 import { sendContactToOwner } from "@/lib/access/email";
-import { normalizeEmail } from "@/lib/auth/validation";
+import { isEmail, normalizeEmail } from "@/lib/auth/validation";
 import { CONTACT_INTENTS } from "@/lib/constants";
-
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function POST(request: Request): Promise<Response> {
   try {
@@ -25,7 +23,7 @@ export async function POST(request: Request): Promise<Response> {
     if (!name) {
       return NextResponse.json({ message: "Please add your name." }, { status: 400 });
     }
-    if (!EMAIL_RE.test(email)) {
+    if (!isEmail(email)) {
       return NextResponse.json({ message: "Please enter a valid email." }, { status: 400 });
     }
     if (!intent) {
