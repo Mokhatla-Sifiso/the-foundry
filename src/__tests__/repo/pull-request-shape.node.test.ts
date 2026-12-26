@@ -164,14 +164,10 @@ describe("pull request shape: the size", () => {
       { "né w.txt": lines(201, "new"), "kept.txt": cut },
     ],
     [
-      "401 lines when 1 of them and 900 more are in files named package-lock.json",
+      "401 lines when 1 of them is in the package-lock.json of the top folder",
       true,
       "400",
-      {
-        "new.txt": lines(400, "new"),
-        "package-lock.json": lines(21, "locked"),
-        "apps/web/package-lock.json": lines(900, "locked"),
-      },
+      { "new.txt": lines(400, "new"), "package-lock.json": lines(21, "locked") },
     ],
     [
       "401 lines when 1 of them is in a file whose name only ends like the lock file's",
@@ -219,6 +215,38 @@ describe("pull request shape: the size", () => {
     const { passed, output } = run(checkOut(change), GOOD);
     expect(passed).toBe(passes);
     expect(output).toContain(shown);
+  });
+
+  it.each([
+    "web/package-lock.json",
+    "apps/web/package-lock.json",
+    "packages/a/b/package-lock.json",
+    "docs/package-lock.json/package-lock.json",
+    "docs/package-lock.json/notes.txt",
+    "package-lock.json.bak",
+    ".package-lock.json",
+    "package-lock.jsonc",
+    "package.json",
+    "npm-shrinkwrap.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+  ])("counts a line in %j: 400 other lines and that one fail as 401", (name) => {
+    const change = { "new.txt": lines(400, "new"), [name]: lines(1, "locked") };
+    const { passed, output } = run(checkOut(change), GOOD);
+    expect(passed).toBe(false);
+    expect(output).toContain("401");
+  });
+
+  it("names the lock file it leaves out, with its lines", () => {
+    const change = { "new.txt": lines(400, "new"), "package-lock.json": lines(57, "locked") };
+    const { passed, output } = run(checkOut(change), GOOD);
+    expect(passed).toBe(true);
+    expect(output).toContain("Changed lines: 400 of");
+    expect(output).toMatch(/^(?=.*\b37\b).*package-lock\.json.*$/m);
+  });
+
+  it("does not name a lock file when none changed", () => {
+    expect(run(checkOut({ "small.txt": lines(3, "small") }), GOOD).output).not.toContain("lock");
   });
 
   it("names the largest file when it fails", () => {

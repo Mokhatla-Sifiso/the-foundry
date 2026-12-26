@@ -12,7 +12,7 @@ const CUT_DOWN = [
   "--no-fund",
 ];
 const AUDIT = ["audit", "--package-lock-only", "--audit-level=high", "--json"];
-const KNOWN = { name: "minimist", version: "0.0.8" };
+const KNOWN = { name: "minimist", version: "0.0.8", severity: "critical" };
 const BLOCKING = ["high", "critical"];
 const ROOM = process.env.RUNNER_TEMP || tmpdir();
 
@@ -65,9 +65,10 @@ function askKnownQuestion() {
   };
   const packages = { "": project, [`node_modules/${KNOWN.name}`]: { version: KNOWN.version } };
   const folder = folderWith(project, { ...project, lockfileVersion: 3, packages });
-  if (!audit(folder).found.some(({ name }) => name === KNOWN.name)) {
+  const { found } = audit(folder);
+  if (!found.some(({ name, severity }) => name === KNOWN.name && severity === KNOWN.severity)) {
     throw new Error(
-      `The audit service did not report ${KNOWN.name} ${KNOWN.version}, so it cannot be believed.`,
+      `The audit service did not report ${KNOWN.name} ${KNOWN.version} as ${KNOWN.severity}, so it cannot be believed.`,
     );
   }
 }

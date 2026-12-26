@@ -1,10 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { posix } from "node:path";
 
 const TITLE_PATTERN =
   /^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([a-z0-9][a-z0-9 ,./-]*\))?!?: \S.*$/;
 const MAX_CHANGED_LINES = 400;
-const NOT_COUNTED = new Set(["package-lock.json"]);
+const NOT_COUNTED = "package-lock.json";
 const LARGEST_SHOWN = 5;
 
 const printable = (text) => text.replace(/\p{Cc}/gu, "?");
@@ -28,10 +27,13 @@ function sizeProblem() {
   if (parents !== 2) {
     return `The size cannot be counted: the commit needs two parents and has ${parents}.`;
   }
-  const counted = changedFiles().filter(({ name }) => !NOT_COUNTED.has(posix.basename(name)));
+  const files = changedFiles();
+  const counted = files.filter(({ name }) => name !== NOT_COUNTED);
   const withLines = counted.filter(({ lines }) => lines !== null);
   const total = withLines.reduce((sum, { lines }) => sum + lines, 0);
   console.log(`Changed lines: ${total} of at most ${MAX_CHANGED_LINES}.`);
+  const left = files.find(({ name }) => name === NOT_COUNTED);
+  if (left) console.log(`Not counted: ${left.name}, ${left.lines ?? 0} lines.`);
   for (const { name } of counted.filter(({ lines }) => lines === null)) {
     console.log(`No lines to count: ${printable(name)}`);
   }

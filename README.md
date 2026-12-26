@@ -1,5 +1,105 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## The project
+
+The site runs on [Vercel](https://vercel.com) and is live at <https://www.mzwakhemokhatla.co.za>.
+The Vercel project is connected to this repository.
+
+- **Host:** Vercel. It deploys `main` to the live address after every merge.
+- **Preview:** the deployment Vercel builds for a pull request. A preview is not public: it opens
+  only after signing in to Vercel.
+- **Kind of project:** not yet decided (a web front end on a host, a service, a service with a
+  database, or a container).
+
+## The pipeline
+
+`.github/workflows/ci.yml` runs on every pull request and on every push to `main`, with the Node.js
+version named in `.nvmrc`. The rule of the project is that a pull request is not merged until every
+check has passed on its latest commit. GitHub does not enforce that rule here: a failed check does
+not block the merge, so whoever merges reads the results first. Each check fails when:
+
+- **Install** (`npm ci`): `package.json` and the lock file do not agree.
+- **Type-check** (`npx tsc --noEmit`): there is a type error.
+- **Lint** (`npm run lint`): ESLint reports an error or a warning.
+- **Format check** (`npm run format:check`): a file the command covers is not formatted.
+- **Tests** (`npm run test:coverage`): a test fails, or coverage of `src/lib/` or `src/hooks/` is
+  below 80% of lines, statements and functions, or below 70% of branches.
+- **Build** (`npm run build`): the production build fails.
+- **Pull request shape** (on pull requests only): the title is not a conventional one, or the pull
+  request adds and removes more than 400 lines. The `package-lock.json` in the top folder is not
+  counted, and the log names it.
+- **Dependency audit:** the audit of the packages the live site ships with reports an advisory
+  rated high or critical, or could not be asked or read. It covers the packages the live site
+  ships with. Packages used only to build or test the site are not covered. It reads the
+  advisories that `npm audit` knows of, so a passed audit does not mean that no weakness is known.
+  An advisory published by others can fail its next run although nothing in the project has changed.
+- **Secret scan** (`.github/workflows/secret-scan.yml`, called by `ci.yml`): something that looks
+  like a secret is found in the text files of the commits of the change. Before it reads them,
+  every run proves that the scanner, with its built-in rules, catches a made-up key in the form of
+  a GitHub token; a run that cannot prove it is refused as well.
+
+The secret scan reads the text files of the commits of a change and nothing older: it does not
+scan the history of the project. It does not read `package-lock.json`, `node_modules`, pictures,
+fonts, PDF and office files, any other file git treats as binary, commit messages or the text of
+pull requests. For a finding, the log names the rule, file, line and commit, and leaves out the
+value found in the file.
+
+GitHub's own secret scanning and push protection are also switched on for this repository.
+
+## How a change reaches the live site
+
+There is no separate release step: every merge to `main` is deployed. GitHub does not enforce the
+steps below.
+
+1. A change is made on a short-lived branch and opened as a pull request against `main`. By the
+   project's rule nothing is pushed to `main` directly.
+2. The pipeline runs on the pull request, and Vercel builds its preview.
+3. The pull request is merged by squashing, once every check has passed on its latest commit and
+   its description records a security approval for that commit.
+4. Vercel builds the new commit on `main` and puts it on the live address. It does not wait for the
+   pipeline's run on `main`.
+5. The pipeline runs again on `main`. After the deployment the DevOps engineer reads the live site
+   by hand, with `GET` requests only and nothing submitted, and checks at `/api/version` that the
+   live site runs the merged commit. The next change is merged after the run on `main` has passed
+   and the live site has been read.
+
+Before an update of `next`, `react` or `react-dom` is merged, the site is also walked in a browser
+on a local build, and its scroll positions are compared with the version before: links home, Back,
+Forward and links within a page, at two screen sizes.
+
+## Rollback
+
+Not yet tried on this project.
+
+The DevOps engineer who owns the hosting connection carries out both steps.
+
+Before every merge, the deployment that is live at that moment is written down as the one to go
+back to, and Vercel's own record is read to confirm it. The new deployment and the live site are
+read within 15 minutes of the deployment going live.
+
+1. **Put the earlier deployment back on the live address.** On the project's overview in Vercel,
+   select **Instant Rollback** on the Production Deployment tile, choose the deployment, and
+   **Confirm Rollback**; or run `vercel rollback <deployment-url>`. On the plan this project is on,
+   only the deployment that was live immediately before can be chosen. Environment variables
+   changed since that deployment was built are not applied to it. A rollback changes the code that
+   is live, not the database.
+2. **Restore normal service.** After a rollback Vercel stops putting new merges on the live address.
+   When the fault has been corrected on `main`, promote the corrected deployment: select **Manage**
+   on the Production Deployment tile, choose it, and **Confirm**; or run
+   `vercel promote <deployment-url>`. New merges then go live by themselves again.
+
+A rollback also takes back every correction made since that deployment, security corrections
+included. The DevSecOps manager is told before it is made, or at once after it when the site is
+down.
+
+Where the fault is older than the deployment before, it is undone by a pull request that reverts
+it, merged like any other change.
+
+## Exceptions
+
+No exception to these rules is recorded for this project. An exception is written here with its
+reason and the name of the founder, Mzwakhe Mokhatla, who allowed it.
+
 ## Custom domain (v1 launch)
 
 The canonical URL used by `sitemap.xml`, `robots.txt`, OG metadata, the
@@ -79,17 +179,27 @@ The `/recruiter` flow is wired to BetterAuth + Prisma + Neon Postgres + Resend.
 
 ## Getting Started
 
-First, run the development server:
+Use the Node.js version named in `.nvmrc` and install the packages from the lock file:
+
+```bash
+npm ci
+```
+
+Then run the development server:
 
 ```bash
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000) with your browser to see the result. If you
+give the server a host, give `localhost`: a local server started on `127.0.0.1` loops on every
+gated page.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+You can start editing the page by modifying `src/app/page.tsx`. The page auto-updates as you edit the file.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The site's font is [Onest](https://github.com/googlefonts/onest). Its files are kept in this
+repository under `src/app/fonts`, with their licence, and are loaded from
+`src/app/fonts/onest.module.css`. No font is downloaded when the site is built.
 
 ## Learn More
 
