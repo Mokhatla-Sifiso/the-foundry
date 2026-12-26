@@ -608,6 +608,8 @@ On pull requests a `pull-request-shape` job also runs `.github/scripts/pull-requ
 
 A `production-audit` job ("Dependency audit") runs `.github/scripts/production-audit.mjs` on both events. In a temporary folder it cuts a copy of the lock file down to what `dependencies` brings, installing nothing, and fails if the list differs from `package-lock.json` or lacks a package it needs. It then audits a known vulnerable package, which the answer must rate critical, to show that the service answers, and then the list. A high or critical advisory fails it, and so does an audit it could not ask or read. There is no ignore list. It reads the advisories that `npm audit` knows of, so a passed audit does not mean that no weakness is known. Packages under `devDependencies`, used only to build or test the site, are not covered. A newly published advisory can fail it when nothing has changed.
 
+A hook in `.githooks` repeats the title rule on the machine once `core.hooksPath` points there (see the readme below). `commit-msg` reads the same rule as the `pull-request-shape` job, from `.github/scripts/title-rule.mjs`.
+
 ---
 
 ## 24. Deployment (Vercel)
@@ -1410,6 +1412,20 @@ pull requests. For a finding, the log names the rule, file, line and commit, and
 value found in the file.
 
 GitHub's own secret scanning and push protection are also switched on for this repository.
+
+## Checks on the machine
+
+A Git hook in `.githooks` runs on the machine. It is off until it is switched on in a copy, with
+one command:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+- **On a commit:** the first line of the message follows the rule for the title of a pull request.
+  A merge keeps the message Git writes.
+
+Git's `--no-verify` passes it by. The pipeline runs its checks either way.
 
 ## How a change reaches the live site
 

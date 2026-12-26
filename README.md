@@ -46,6 +46,20 @@ value found in the file.
 
 GitHub's own secret scanning and push protection are also switched on for this repository.
 
+## Checks on the machine
+
+A Git hook in `.githooks` runs on the machine. It is off until it is switched on in a copy, with
+one command:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+- **On a commit:** the first line of the message follows the rule for the title of a pull request.
+  A merge keeps the message Git writes.
+
+Git's `--no-verify` passes it by. The pipeline runs its checks either way.
+
 ## How a change reaches the live site
 
 There is no separate release step: every merge to `main` is deployed. GitHub does not enforce the
