@@ -116,8 +116,8 @@ export default function PrivacyPage(): React.ReactElement {
           <strong>What I store</strong>: your email address, when you gave consent, and which
           version of this policy you agreed to, plus one-time codes for the confirm and unsubscribe
           links, kept only in scrambled (hashed) form. No IP address or browser details are stored
-          with your sign-up. To stop abuse, the form counts attempts per IP address in short-lived
-          counters.
+          with your sign-up. To stop abuse, the form counts attempts per IP address and per email
+          address in short-lived counters.
         </li>
         <li>
           <strong>Lawful basis</strong>: your consent, given with the tick box and confirmed with

@@ -31,7 +31,7 @@ describe("Privacy Policy: the attempt counters", () => {
       "Upstash (Redis), keeps short-lived attempt counters, by IP address or email address, that limit how often things such as sending a form, asking for a code or downloading a file can be repeated, to stop abuse.",
     );
     expect(text).toContain(
-      "To stop abuse, the form counts attempts per IP address in short-lived counters.",
+      "To stop abuse, the form counts attempts per IP address and per email address in short-lived counters.",
     );
     expect(text).not.toContain("expire within");
     expect(text).toContain("26 December 2026");
