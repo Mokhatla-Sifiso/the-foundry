@@ -604,7 +604,7 @@ On every push to `main` and on every pull request, whatever its target, three jo
 
 The secret scan reads the text files of each change, in its commits and only those: a pull request from its base to its head, a push to `main` from the commit before it to the new one. It prints how many commits it reads and fails on none, on a finding, and on a scan that does not finish. It fetches gitleaks 8.30.1 on the runner and checks it against a fixed checksum before unpacking. It runs with the scanner's built-in rules only: a `.gitleaks.toml`, a `.gitleaksignore` or a `.gitattributes` anywhere in the repository, or the variables `GITLEAKS_CONFIG` and `GITLEAKS_CONFIG_TOML`, fail the job, because each could hide a line from the scan. Before it reads the change, each run proves on a throwaway repository that the scanner, with those rules, catches a made-up key in the form of a GitHub token: in the last commit, in an earlier commit taken out again, typed in while making a merge commit, and in that repository's whole history, while the same history without the key passes. The made-up key is joined from two halves while the job runs, so no file holds it whole. For a finding, the log names the rule, file, line and commit, and leaves out the value found in the file; a key placed in the name of a file would show. Not read for secrets: the paths the built-in list skips (among them `package-lock.json`, `node_modules`, pictures, fonts, PDF and office files), any other file git treats as binary, commit messages and the text of pull requests. The history of the project as a whole is not scanned by this job.
 
-On pull requests a `pull-request-shape` job also runs `.github/scripts/pull-request-shape.mjs`. It fails a title that is not `type(scope): what changed` with a conventional type (the scope and a `!` are optional), and a change of more than 400 added and removed lines. Only the `package-lock.json` in the top folder is left out of the count, and the log names it with its number of lines; one in any other folder is counted like every other file. A picture, font or other binary file counts nothing and is named in the log. It does not read the description, commit messages or branch name. The title reaches the script only through the `PR_TITLE` environment variable. Because `edited` is a trigger, any edit of a title or description starts all the jobs again and cancels the run in progress. Nothing on GitHub blocks a merge when a job fails.
+On pull requests a `pull-request-shape` job also runs `.github/scripts/pull-request-shape.mjs`. It fails a title that is not `type(scope): what changed` with a conventional type (the scope and a `!` are optional), and a change of more than 400 added and removed lines. Only the `package-lock.json` in the top folder is left out of the count, and the log names it with its number of lines; one in any other folder is counted like every other file. A picture, font or other binary file counts nothing and is named in the log. It does not read the description, commit messages or branch name. The title reaches the script only through the `PR_TITLE` environment variable. Because `edited` is a trigger, any edit of a title or description starts all the jobs again and cancels the run in progress. A rule on `main` blocks a merge until the four jobs have passed on a branch that is up to date.
 
 A `production-audit` job ("Dependency audit") runs `.github/scripts/production-audit.mjs` on both events. In a temporary folder it cuts a copy of the lock file down to what `dependencies` brings, installing nothing, and fails if the list differs from `package-lock.json` or lacks a package it needs. It then audits a known vulnerable package, which the answer must rate critical, to show that the service answers, and then the list. A high or critical advisory fails it, and so does an audit it could not ask or read. There is no ignore list. It reads the advisories that `npm audit` knows of, so a passed audit does not mean that no weakness is known. Packages under `devDependencies`, used only to build or test the site, are not covered. A newly published advisory can fail it when nothing has changed.
 
@@ -1382,8 +1382,9 @@ The Vercel project is connected to this repository.
 
 `.github/workflows/ci.yml` runs on every pull request and on every push to `main`, with the Node.js
 version named in `.nvmrc`. The rule of the project is that a pull request is not merged until every
-check has passed on its latest commit. GitHub does not enforce that rule here: a failed check does
-not block the merge, so whoever merges reads the results first. Each check fails when:
+check has passed on its latest commit. A rule on `main` enforces it: a change goes in through a pull
+request, with its four checks passed on a branch that is up to date, and `main` cannot be
+force-pushed or deleted. Each check fails when:
 
 - **Install** (`npm ci`): `package.json` and the lock file do not agree.
 - **Type-check** (`npx tsc --noEmit`): there is a type error.
@@ -1422,6 +1423,9 @@ one command:
 git config core.hooksPath .githooks
 ```
 
+The hooks run from the branch that is checked out, whatever that branch holds. Do not check out a
+branch from outside this repository in a copy where they are switched on. Read it on GitHub first.
+
 - **On a commit:** the first line of the message follows the rule for the title of a pull request.
   A merge keeps the message Git writes.
 
@@ -1429,8 +1433,8 @@ Git's `--no-verify` passes it by. The pipeline runs its checks either way.
 
 ## How a change reaches the live site
 
-There is no separate release step: every merge to `main` is deployed. GitHub does not enforce the
-steps below.
+There is no separate release step: every merge to `main` is deployed. Of the steps below, GitHub
+enforces the pull request and its checks, not the security approval.
 
 1. A change is made on a short-lived branch and opened as a pull request against `main`. By the
    project's rule nothing is pushed to `main` directly.
