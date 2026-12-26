@@ -554,6 +554,16 @@ describe("rate-limit", () => {
           expect(Math.max(...timers)).toBeLessThanOrEqual(1);
           expect(jest.getTimerCount()).toBe(0);
         });
+
+        it("forgets a person at the limit within a minute, once the clock went back three minutes", async () => {
+          const rateLimit = await inProduction("no-credentials");
+          await expect(check(rateLimit, "otp-send", EMAIL, 6)).resolves.toEqual(upTo(5));
+          setBack(3);
+          run(1);
+          expect(held()).toEqual([]);
+          expect(jest.getTimerCount()).toBe(0);
+          await expect(check(rateLimit, "otp-send", EMAIL, 6)).resolves.toEqual(upTo(5));
+        });
       });
     });
 
