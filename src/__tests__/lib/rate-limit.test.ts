@@ -475,6 +475,18 @@ describe("rate-limit", () => {
         expect(written()).toBe("");
       });
 
+      it("forgets a person counted between two looks at their exact time", async () => {
+        const rateLimit = await inProduction("no-credentials");
+        await rateLimit("otp-send", EMAIL);
+        jest.advanceTimersByTime(MINUTE / 2);
+        await rateLimit("otp-send", OTHER);
+        jest.advanceTimersByTime(10 * MINUTE - 1);
+        expect(held()).toEqual([`otp-send:${OTHER}`]);
+        jest.advanceTimersByTime(1);
+        expect(held()).toEqual([]);
+        expect(jest.getTimerCount()).toBe(0);
+      });
+
       describe("when the server was paused or its clock was set back", () => {
         const KEY_HELD = `otp-send:${EMAIL}`;
         const run = (minutes: number): void => {
@@ -563,6 +575,18 @@ describe("rate-limit", () => {
           expect(held()).toEqual([]);
           expect(jest.getTimerCount()).toBe(0);
           await expect(check(rateLimit, "otp-send", EMAIL, 6)).resolves.toEqual(upTo(5));
+        });
+
+        it("forgets only the person counted after the moment the clock went back to", async () => {
+          const rateLimit = await inProduction("no-credentials");
+          await expect(check(rateLimit, "otp-send", OTHER, 6)).resolves.toEqual(upTo(5));
+          await expect(rateLimit("otp-send", EMAIL)).resolves.toBe(true);
+          run(4);
+          await expect(rateLimit("otp-send", EMAIL)).resolves.toBe(true);
+          setBack(3);
+          run(1);
+          expect(held()).toEqual([`otp-send:${OTHER}`]);
+          await expect(rateLimit("otp-send", OTHER)).resolves.toBe(false);
         });
       });
     });
