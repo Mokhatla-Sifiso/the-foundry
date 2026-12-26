@@ -53,6 +53,19 @@ stand("next/headers", {
     set: (name, value) => (value ? jar.set(name, value) : jar.delete(name)),
   }),
 });
+let noted = [];
+let origin = "";
+const page = require("next/headers");
+const cookies = page.cookies;
+page.cookies = async () => {
+  const held = await cookies();
+  return {
+    set: (name, value, attributes) => {
+      noted.push([name, value.length, attributes]);
+      held.set(name, value);
+    },
+  };
+};
 stand(resolve("src/lib/db.ts"), {
   db: {
     adminWhitelist: {
@@ -84,6 +97,15 @@ stand(resolve("src/lib/db.ts"), {
     current = new Headers({
       cookie: [...jar].map(([name, value]) => name + "=" + encodeURIComponent(value)).join("; "),
     });
+    if (origin) current.set("origin", origin);
+    if (at === "the cookies of the last step") answers.push([200, noted]);
+    if (at === "the codes run out") {
+      for (const row of store.verification) row.expiresAt = new Date(0);
+      answers.push([200, null]);
+    }
+    if (at.startsWith("from ")) answers.push([200, (origin = sent)]);
+    if (/ /.test(at)) continue;
+    noted = [];
     if (at.startsWith("/")) {
       const { GET, POST } = require(resolve("src/app", at.slice(1), "route.ts"));
       const request = new Request("http://localhost:3000" + at, { method: "POST", body: text });
@@ -208,6 +230,47 @@ const ROWS: Row[] = [
   ["the cookie of that visitor", "signOut", "{}", 200, OK],
   ["no cookie after signing out", "getSession", "{}", 200, null],
 ];
+const cookie = (name: string, length: number, maxAge: number): unknown[] => [
+  `better-auth.${name}`,
+  length,
+  { httpOnly: true, maxAge, path: "/", sameSite: "lax" },
+];
+const HERE = "http://localhost:3000";
+const SET = [cookie("session_token", 77, 1_209_600), cookie("session_data", 838, 300)];
+const GONE = ["session_token", "session_data", "dont_remember"].map((name) => cookie(name, 0, 0));
+const row = (name: string, at: string, otp: string, status: number, body: object): Row => {
+  return [name, `${at}/verify`, text(person(ADA, otp)), status, body];
+};
+const tries = (at: string, wrong: number, status: number, body: object): Row[] => [
+  ["a new code", `${at}/start`, text(person(ADA)), 200, SENT],
+  ...Array<Row>(wrong).fill(row("a wrong code", at, "<wrong>", 401, NO_MATCH)),
+  row(`the good code after ${wrong} wrong ones`, at, "<code>", status, body),
+];
+const used = (at: string, verified: object): Row[] => [
+  ...tries(at, 0, 200, verified),
+  row("the same code a second time", at, "<code>", 401, NO_MATCH),
+];
+const late = (at: string): Row[] => [
+  ["a new code", `${at}/start`, text(person(ADA)), 200, SENT],
+  ["the time of the codes", "the codes run out", "", 200, null],
+  row("the good code too late", at, "<code>", 401, NO_MATCH),
+];
+ROWS.push(
+  ...used("/api/recruiter/signup", account(ADA)),
+  ...used("/api/recruiter/signin", account(ADA)),
+  ...used("/api/executive", SENT),
+  ...used("/api/guest", SENT),
+  ...["/api/recruiter/signin", "/api/executive"].flatMap((at) => [
+    ...tries(at, 5, 401, NO_MATCH),
+    ...tries(at, 4, 200, at.endsWith("in") ? account(ADA) : SENT),
+    ...late(at),
+  ]),
+  ["the site's own origin", "from the site", HERE, 200, HERE],
+  ...tries("/api/recruiter/signin", 0, 200, account(ADA)),
+  ["what the library set", "the cookies of the last step", "", 200, SET],
+  ["a signed-in visitor", "/api/recruiter/signout", "", 200, SENT],
+  ["what the library took away", "the cookies of the last step", "", 200, GONE],
+);
 
 const visit = (script: string, steps: unknown): SpawnSyncReturns<string> =>
   spawnSync(process.execPath, ["-e", script], {

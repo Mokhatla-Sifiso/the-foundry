@@ -56,7 +56,7 @@ The project is intentionally comment-free across every source file, apart from t
 
 **Auth / data / email**
 
-- **better-auth `^1.6.20`**: email-OTP plugin, Prisma adapter, `nextCookies` plugin, called inside the server only.
+- **better-auth `1.7.30`**: email-OTP plugin, Prisma adapter, `nextCookies` plugin, called inside the server only.
 - **prisma `^7.8.0`** + **@prisma/client `^7.8.0`** + **@prisma/adapter-neon `^7.8.0`** + **@neondatabase/serverless `^1.1.0`**: Prisma 7 (breaking: no `url` in `schema.prisma`; driver-adapter required; `prisma.config.ts` replaces config in schema).
 - **Neon Postgres**: serverless Postgres (EU-West-2 in production).
 - **resend `^6.14.0`**: transactional email (the OTP code).
@@ -530,7 +530,7 @@ Flow:
 
 ### 17.8 The DB client (`lib/db.ts`)
 
-A **lazy singleton Proxy** over `PrismaClient`. On first property access it constructs `new PrismaClient({ adapter: new PrismaNeon({ connectionString: DATABASE_URL }), log:["warn","error"] })`, stored on `globalThis` (avoids exhausting connections during dev HMR). Throws a clear error if `DATABASE_URL` is unset. The Proxy binds methods to the real client. This lazy pattern also means importing `db` never crashes at build time when env is absent.
+A **lazy singleton Proxy** over `PrismaClient`. On first property access it constructs `new PrismaClient({ adapter: new PrismaNeon({ connectionString: DATABASE_URL }), log:["warn","error"] })`, stored on `globalThis` (avoids exhausting connections during dev HMR). Throws a clear error if `DATABASE_URL` is unset, with one exception: while no client exists and `DATABASE_URL` is unset, the one name `_runtimeDataModel` answers `undefined`, because better-auth from 1.7 looks at the client when it is loaded. Every other name still throws. The Proxy binds methods to the real client. This lazy pattern also means importing `db` never crashes at build time when env is absent.
 
 ---
 
@@ -714,7 +714,7 @@ Useful: `npm run typecheck`, `npm run test`, `npm run test:coverage`, `npm run l
     "@neondatabase/serverless": "^1.1.0",
     "@prisma/adapter-neon": "^7.8.0",
     "@prisma/client": "^7.8.0",
-    "better-auth": "^1.6.20",
+    "better-auth": "1.7.30",
     "framer-motion": "^12.40.0",
     "lenis": "^1.3.23",
     "next": "16.5.3",
@@ -2170,6 +2170,9 @@ function createClient(): PrismaClient {
 }
 export const db: PrismaClient = new Proxy({} as PrismaClient, {
   get(_target, prop, receiver) {
+    if (prop === "_runtimeDataModel" && !globalForPrisma.prisma && !process.env.DATABASE_URL) {
+      return undefined;
+    }
     if (!globalForPrisma.prisma) globalForPrisma.prisma = createClient();
     const value = Reflect.get(globalForPrisma.prisma, prop, receiver);
     return typeof value === "function" ? value.bind(globalForPrisma.prisma) : value;
