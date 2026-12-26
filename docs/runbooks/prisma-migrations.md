@@ -106,5 +106,22 @@ The baseline (`0_init`) has no `down.sql`: reversing it would drop every table.
    it writes no file and still succeeds. If the file holds only `-- This is an empty migration.`,
    the two schemas match: delete the new folder.
 
-3. Review `migration.sql`, write the matching `down.sql`, and keep the change additive where you
-   can. Never drop a column in the same migration that renames it.
+3. Put these three lines around the SQL in `migration.sql`. The tool does not write them:
+
+   ```sql
+   BEGIN;
+   SET LOCAL lock_timeout = '3s';
+
+   <the generated SQL stands here>
+
+   COMMIT;
+   ```
+
+   The tool sends the statements one by one, so without `BEGIN;` and `COMMIT;` a migration that
+   fails leaves its first part behind. The second line makes it give up when it has waited three
+   seconds for a table. The migrations already in the folder stay as they are: a changed file no
+   longer matches the record of the database.
+
+4. Write the matching `down.sql` with the same three lines around it.
+5. Review both files, and keep the change additive where you can. Never drop a column in the same
+   migration that renames it.
