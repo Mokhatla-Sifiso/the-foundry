@@ -164,6 +164,7 @@ describe("a mail that is not sent, on the live setting", () => {
       mockSend.mockImplementation((mail: Mail) => answer({ ...mail, text: "other words" }));
       const second = await send().catch((error: unknown) => error);
       expect(first).toBeInstanceOf(Error);
+      expect((first as Error).message).toContain("no answer");
       for (const held of PRIVATE) expect(format(first)).not.toContain(held);
       expect(second).toMatchObject({ message: (first as Error).message });
       expect(written()).toEqual([]);
@@ -198,7 +199,10 @@ describe("a mail that is not sent, on the live setting", () => {
   it.each(SENDERS)("%s writes nothing when no key is set", async (_file, send) => {
     delete process.env.RESEND_API_KEY;
     await jest.isolateModulesAsync(async () => {
-      await expect(send()).rejects.toThrow("RESEND_API_KEY missing");
+      await expect(send()).rejects.toMatchObject({
+        why: "no key",
+        message: expect.stringContaining("RESEND_API_KEY missing"),
+      });
     });
     expect(written()).toEqual([]);
   });
