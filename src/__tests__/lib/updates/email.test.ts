@@ -91,9 +91,16 @@ describe("sendConfirmation", () => {
   it("throws when Resend reports an error, so the caller can answer with a retryable failure", async () => {
     mockSend.mockResolvedValue({ data: null, error: { message: "domain not verified" } });
     const { linksFor, sendConfirmation } = await load();
-    await expect(sendConfirmation("a@b.co", linksFor("C", "U"))).rejects.toThrow(
-      "domain not verified",
-    );
+    await expect(sendConfirmation("a@b.co", linksFor("C", "U"))).rejects.toThrow(Error);
+  });
+
+  it("raises an error of its own in production, without the Resend error message", async () => {
+    mockSend.mockResolvedValue({ data: null, error: { message: "domain not verified" } });
+    (process.env as Record<string, string>).NODE_ENV = "production";
+    const { linksFor, sendConfirmation } = await load();
+    const raised = sendConfirmation("a@b.co", linksFor("C", "U"));
+    await expect(raised).rejects.toThrow(Error);
+    await expect(raised).rejects.not.toThrow("domain not verified");
   });
 
   it("logs instead of sending in development when no key is set", async () => {

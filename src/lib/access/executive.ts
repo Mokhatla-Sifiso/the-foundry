@@ -48,7 +48,6 @@ export async function createDemoRequest(args: {
   });
   await notifyOwner(
     "executive/demo",
-    args.email,
     sendExecutiveDemoToOwner({
       name: args.name,
       email: args.email,
@@ -87,7 +86,6 @@ export async function createRepoRequest(args: {
   });
   await notifyOwner(
     "executive/repo",
-    args.email,
     sendExecutiveRepoToOwner({
       name: args.name,
       email: args.email,
