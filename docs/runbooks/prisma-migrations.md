@@ -1,10 +1,22 @@
 # Prisma migrations
 
 The schema is applied with versioned migrations in `prisma/migrations` (spec UG, decision D9). Each
-migration after the baseline ships a `down.sql` that reverses it.
+migration after the baseline ships a `down.sql`, which is used on a throwaway database only.
+
+On the live database, changes go forward only. If something is wrong, the code goes back to an
+earlier version and the database is put right with a new, corrective migration.
 
 Every command below reads the connection string from `DIRECT_URL` (or `DATABASE_URL`) in
-`.env.local`, through `prisma.config.ts`. Run them from the repository root.
+`.env.local`, through `prisma.config.ts`. Run them from the repository root. A command acts on
+whichever database that string names, so check which one it is before you run it.
+
+## Before a migration reaches the live database
+
+- Read the `migration.sql` of every migration that is waiting.
+- A migration that removes or rewrites live data is not run without the founder's word, given for
+  that migration.
+- Such a migration also needs a backup first, and a restore of that backup tried on a separate
+  database. Without both, do not run it, and do not count on a restore.
 
 ## One-time: adopt migrations on the existing database
 
@@ -48,29 +60,31 @@ npx prisma migrate status
 npx prisma migrate deploy
 ```
 
-## Reversing a migration
+## When a migration is wrong
 
-Run its `down.sql`, then remove its row from the migration history so Prisma will apply it again
-later:
+1. Put the code back if the site needs it, as under "Rollback" in the [README](../../README.md). This
+   changes the code, not the database.
+2. Leave the live database as it is and write a corrective migration that takes it forward. It goes
+   through a pull request like any other change.
+3. Never run a `down.sql` against the live database, and never remove a row from its migration
+   history.
 
-```bash
-npx prisma db execute --file prisma/migrations/<name>/down.sql
-npx prisma migrate resolve --rolled-back <name>
-```
-
-The baseline (`0_init`) has no `down.sql`: reversing it would drop every table.
+A `down.sql` is for a test on a throwaway database: apply the migrations there, run it, and check
+the result. The baseline (`0_init`) has no `down.sql`: reversing it would drop every table.
 
 ## Adding a migration
 
 1. Change `prisma/schema.prisma`.
-2. Generate the SQL against the previous schema and review it:
+2. Generate the SQL from the schema on `main` to the changed one, and review it. These commands do
+   not connect to a database:
 
    ```bash
-   npx prisma migrate diff --from-migrations prisma/migrations --to-schema prisma/schema.prisma --script
+   git show origin/main:prisma/schema.prisma > "${TMPDIR:-/tmp}/previous.prisma"
+   npx prisma migrate diff --from-schema "${TMPDIR:-/tmp}/previous.prisma" --to-schema prisma/schema.prisma --script
    ```
 
-   (`--from-migrations` needs a shadow database; alternatively diff from a copy of the previous
-   schema file with `--from-schema`.)
+   The second command needs `DIRECT_URL` or `DATABASE_URL` to be set: without one it prints nothing
+   and still succeeds. When the two schemas match it prints `-- This is an empty migration.`
 
 3. Save it as `prisma/migrations/<yyyymmddhhmmss>_<name>/migration.sql`, write the matching
    `down.sql`, and keep the change additive where you can. Never drop a column in the same migration
