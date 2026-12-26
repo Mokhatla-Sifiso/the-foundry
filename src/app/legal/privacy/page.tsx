@@ -10,7 +10,7 @@ export default function PrivacyPage(): React.ReactElement {
     <LegalLayout
       title="Privacy Policy"
       version={PRIVACY_POLICY_VERSION}
-      updatedAt="6 November 2026"
+      updatedAt="26 December 2026"
     >
       <h2>Who I am</h2>
       <p>
@@ -87,8 +87,9 @@ export default function PrivacyPage(): React.ReactElement {
           confirmation and announcement, to your inbox.
         </li>
         <li>
-          <strong>Upstash</strong> (Redis), keeps short-lived attempt counters that rate limit
-          sign-in and sign-up forms.
+          <strong>Upstash</strong> (Redis), keeps short-lived attempt counters, by IP address or
+          email address, that limit how often things such as sending a form, asking for a code or
+          downloading a file can be repeated, to stop abuse.
         </li>
         <li>
           <strong>Vercel</strong> (Vercel Inc.), hosts the site and routes traffic, and processes
@@ -115,8 +116,8 @@ export default function PrivacyPage(): React.ReactElement {
           <strong>What I store</strong>: your email address, when you gave consent, and which
           version of this policy you agreed to, plus one-time codes for the confirm and unsubscribe
           links, kept only in scrambled (hashed) form. No IP address or browser details are stored
-          with your sign-up. To stop abuse, the form counts attempts per IP address in counters that
-          expire within 10 minutes.
+          with your sign-up. To stop abuse, the form counts attempts per IP address in short-lived
+          counters.
         </li>
         <li>
           <strong>Lawful basis</strong>: your consent, given with the tick box and confirmed with

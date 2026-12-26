@@ -22,3 +22,18 @@ describe("Privacy Policy: launch updates (FR-UG-10)", () => {
     expect(text).toContain("use the unsubscribe link");
   });
 });
+
+describe("Privacy Policy: the attempt counters", () => {
+  it("says what the counters go by and what they limit, and gives the day it was updated", () => {
+    const { container } = render(<PrivacyPage />);
+    const text = container.textContent ?? "";
+    expect(text).toContain(
+      "Upstash (Redis), keeps short-lived attempt counters, by IP address or email address, that limit how often things such as sending a form, asking for a code or downloading a file can be repeated, to stop abuse.",
+    );
+    expect(text).toContain(
+      "To stop abuse, the form counts attempts per IP address in short-lived counters.",
+    );
+    expect(text).not.toContain("expire within");
+    expect(text).toContain("26 December 2026");
+  });
+});
