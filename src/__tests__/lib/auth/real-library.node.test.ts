@@ -8,6 +8,8 @@ const BEA = "bea@firm.invalid";
 const EVE = "eve@firm.invalid";
 const DOT = ".dot@firm.invalid";
 const LONG = `${"a".repeat(5000)}@firm.invalid`;
+const MOST = `${"a".repeat(241)}@firm.invalid`;
+const OVER = `a${MOST}`;
 const SENT = { ok: true };
 const NO_MATCH = { message: "That code doesn't match. Try again." };
 const NO_CODE = { message: "Enter the 6-digit code." };
@@ -149,7 +151,7 @@ const account = (email: string): object => ({
 const flow = (
   at: string,
   verified: (email: string) => object,
-  refused: object,
+  refused: [status: number, body: object],
   noAddress: object,
 ): Row[] => [
   ["a good address", `${at}/start`, text(person(" Ada@Firm.Invalid ")), 200, SENT],
@@ -158,9 +160,11 @@ const flow = (
   ["the good code", `${at}/verify`, text(person(ADA, "<code>")), 200, verified(ADA)],
   ["a key named __proto__", `${at}/start`, proto(person(BEA)), 200, SENT],
   ["the good code and that key", `${at}/verify`, proto(person(BEA, "<code>")), 200, verified(BEA)],
-  ["a very long address", `${at}/start`, text(person(LONG)), 200, SENT],
-  ["the good code for it", `${at}/verify`, text(person(LONG, "<code>")), 200, verified(LONG)],
-  ["an address the library refuses", `${at}/start`, text(person(DOT)), 500, refused],
+  ["an address of 254 characters", `${at}/start`, text(person(MOST)), 200, SENT],
+  ["the good code for it", `${at}/verify`, text(person(MOST, "<code>")), 200, verified(MOST)],
+  ["an address of 255 characters", `${at}/start`, text(person(OVER)), 400, noAddress],
+  ["the same with a code", `${at}/verify`, text(person(OVER, "<code>")), 400, noAddress],
+  ["an address the library refuses", `${at}/start`, text(person(DOT)), ...refused],
   ["a number for the address", `${at}/start`, text(person(5)), 400, noAddress],
 ];
 const SEND = "sendVerificationOTP";
@@ -181,11 +185,11 @@ const enter = (extra: object): string => text({ body: { email: EVE, ...extra } }
 const inside = (body: object): string => `{"body":${proto(body)}}`;
 const eve = expect.objectContaining({ email: EVE, emailVerified: true });
 const ROWS: Row[] = [
-  ...flow("/api/recruiter/signup", account, { message: "Invalid email" }, WRONG_FIELD),
-  ...flow("/api/recruiter/signin", account, NOT_SENT, NO_ADDRESS),
-  ...flow("/api/executive", () => SENT, NOT_SENT, NO_ADDRESS),
-  ...flow("/api/guest", () => SENT, NOT_SENT, NO_ADDRESS),
-  ["a signed-in visitor", "/api/recruiter/session", "", 200, account(LONG)],
+  ...flow("/api/recruiter/signup", account, [400, WRONG_FIELD], WRONG_FIELD),
+  ...flow("/api/recruiter/signin", account, [500, NOT_SENT], NO_ADDRESS),
+  ...flow("/api/executive", () => SENT, [500, NOT_SENT], NO_ADDRESS),
+  ...flow("/api/guest", () => SENT, [500, NOT_SENT], NO_ADDRESS),
+  ["a signed-in visitor", "/api/recruiter/session", "", 200, account(MOST)],
   ["a signed-in visitor", "/api/recruiter/signout", "", 200, SENT],
   ["a signed-out visitor", "/api/recruiter/session", "", 200, { account: null }],
   ["no cookie", "getSession", "{}", 200, null],
