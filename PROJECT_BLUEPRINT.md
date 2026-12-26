@@ -608,7 +608,7 @@ On pull requests a `pull-request-shape` job also runs `.github/scripts/pull-requ
 
 A `production-audit` job ("Dependency audit") runs `.github/scripts/production-audit.mjs` on both events. In a temporary folder it cuts a copy of the lock file down to what `dependencies` brings, installing nothing, and fails if the list differs from `package-lock.json` or lacks a package it needs. It then audits a known vulnerable package, which the answer must rate critical, to show that the service answers, and then the list. A high or critical advisory fails it, and so does an audit it could not ask or read. There is no ignore list. It reads the advisories that `npm audit` knows of, so a passed audit does not mean that no weakness is known. Packages under `devDependencies`, used only to build or test the site, are not covered. A newly published advisory can fail it when nothing has changed.
 
-A hook in `.githooks` repeats the title rule on the machine once `core.hooksPath` points there (see the readme below). `commit-msg` reads the same rule as the `pull-request-shape` job, from `.github/scripts/title-rule.mjs`.
+Two hooks in `.githooks` repeat part of this on the machine once `core.hooksPath` points there (see the readme below). `commit-msg` reads the same title rule as the `pull-request-shape` job, from `.github/scripts/title-rule.mjs`. `pre-push` reads that rule again for every commit no remote holds yet, then runs the type check and the tests on the checked-out commit only, without the variables that `.env.example` names, and only when the pushed commit is that one and the folder matches it.
 
 ---
 
@@ -1415,8 +1415,8 @@ GitHub's own secret scanning and push protection are also switched on for this r
 
 ## Checks on the machine
 
-A Git hook in `.githooks` runs on the machine. It is off until it is switched on in a copy, with
-one command:
+Two Git hooks in `.githooks` run on the machine, before code leaves it. They are off until they are
+switched on in a copy, with one command:
 
 ```bash
 git config core.hooksPath .githooks
@@ -1424,8 +1424,15 @@ git config core.hooksPath .githooks
 
 - **On a commit:** the first line of the message follows the rule for the title of a pull request.
   A merge keeps the message Git writes.
+- **On a push:** the same rule is read for every commit that no remote holds yet, merges aside.
+  Then `npm run typecheck` and `npm run test` run, on the commit that is checked out. Earlier
+  commits of the push are not type-checked or tested. The push stops if anything fails, if a pushed
+  commit is not the one checked out, if the folder differs from the commit, or if the copy holds
+  `.env.local` or another `.env` file besides `.env.example`, in any letter case.
 
-Git's `--no-verify` passes it by. The pipeline runs its checks either way.
+A file that Git ignores does not count as a difference: a commit that needs one passes here and
+fails in the pipeline. Installed packages are not compared with the commit either. Both hooks can be
+passed by with Git's `--no-verify`. The pipeline runs its checks either way.
 
 ## How a change reaches the live site
 
