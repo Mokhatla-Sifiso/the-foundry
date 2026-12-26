@@ -474,6 +474,87 @@ describe("rate-limit", () => {
         jest.advanceTimersByTime(10 * MINUTE);
         expect(written()).toBe("");
       });
+
+      describe("when the server was paused or its clock was set back", () => {
+        const KEY_HELD = `otp-send:${EMAIL}`;
+        const run = (minutes: number): void => {
+          jest.advanceTimersByTime(minutes * MINUTE);
+        };
+        const setBack = (minutes: number): void => {
+          jest.setSystemTime(Date.now() - minutes * MINUTE);
+        };
+
+        it("forgets a key within a minute of running again after an hour's pause", async () => {
+          const rateLimit = await inProduction("no-credentials");
+          await rateLimit("otp-send", EMAIL);
+          run(1);
+          pause(60);
+          expect(held()).toEqual([KEY_HELD]);
+          run(1);
+          expect(held()).toEqual([]);
+          expect(jest.getTimerCount()).toBe(0);
+        });
+
+        it("forgets in ten minutes a key counted after the clock went back an hour", async () => {
+          const rateLimit = await inProduction("no-credentials");
+          await rateLimit("otp-send", EMAIL);
+          setBack(60);
+          run(10);
+          await rateLimit("otp-send", OTHER);
+          expect(held()).toContain(`otp-send:${OTHER}`);
+          run(10);
+          expect(held()).not.toContain(`otp-send:${OTHER}`);
+        });
+
+        it("forgets a key counted before the clock went back an hour, at the next look", async () => {
+          const rateLimit = await inProduction("no-credentials");
+          await rateLimit("otp-send", EMAIL);
+          run(3);
+          setBack(60);
+          expect(held()).toEqual([KEY_HELD]);
+          run(1);
+          expect(held()).toEqual([]);
+          expect(jest.getTimerCount()).toBe(0);
+        });
+
+        it("lets a person at the limit through, with a full new count, once the clock went back an hour", async () => {
+          const rateLimit = await inProduction("no-credentials");
+          await expect(check(rateLimit, "otp-send", EMAIL, 6)).resolves.toEqual(upTo(5));
+          setBack(60);
+          await expect(check(rateLimit, "otp-send", EMAIL, 6)).resolves.toEqual(upTo(5));
+        });
+
+        it("keeps a person at the limit refused and held when the clock goes back exactly a minute", async () => {
+          const rateLimit = await inProduction("no-credentials");
+          await expect(check(rateLimit, "otp-send", EMAIL, 6)).resolves.toEqual(upTo(5));
+          setBack(1);
+          await expect(rateLimit("otp-send", EMAIL)).resolves.toBe(false);
+          expect(held()).toEqual([KEY_HELD]);
+        });
+
+        it("writes nothing when it forgets such a key, and leaves no timer waiting", async () => {
+          const rateLimit = await inProduction("no-credentials");
+          const timers: number[] = [];
+          const step = (move: () => void): void => {
+            move();
+            timers.push(jest.getTimerCount());
+          };
+          await rateLimit("otp-send", EMAIL);
+          for (const method of CONSOLE) jest.mocked(console[method]).mockClear();
+          for (const move of [() => run(1), () => pause(60), () => run(1), () => run(10)])
+            step(move);
+          expect(held()).toEqual([]);
+          expect(written()).toBe("");
+          await rateLimit("otp-send", OTHER);
+          for (const method of CONSOLE) jest.mocked(console[method]).mockClear();
+          for (const move of [() => run(3), () => setBack(60), () => run(1), () => run(70)])
+            step(move);
+          expect(held()).toEqual([]);
+          expect(written()).toBe("");
+          expect(Math.max(...timers)).toBeLessThanOrEqual(1);
+          expect(jest.getTimerCount()).toBe(0);
+        });
+      });
     });
 
     it("lets 50 requests through without a line outside production when there are no credentials", async () => {
