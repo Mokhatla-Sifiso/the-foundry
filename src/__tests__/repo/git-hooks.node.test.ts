@@ -133,6 +133,23 @@ describe("the commit message hook", () => {
     expect(copy.must("log", "-1", "--format=%s")).toBe(GOOD);
   });
 
+  it("reads the first line that holds text, after a blank one", () => {
+    const copy = makeCopy();
+    copy.write("source.txt", "one");
+    copy.must("add", "--all");
+    const result = copy.git(["commit", "--quiet", "--cleanup=verbatim", "-m", `\n${GOOD}`]);
+    expect(result.passed).toBe(true);
+  });
+
+  it("stops an empty message, which Git would take when asked to", () => {
+    const copy = makeCopy();
+    copy.write("source.txt", "one");
+    copy.must("add", "--all");
+    const result = copy.git(["commit", "--quiet", "--allow-empty-message", "-m", ""]);
+    expect(result.passed).toBe(false);
+    expect(result.output).toContain("type(scope): what changed");
+  });
+
   it("lets a merge keep the message Git writes", () => {
     const copy = makeCopy();
     copy.commit("one");
@@ -248,6 +265,19 @@ describe("the hook before a push", () => {
     copy.must("commit", "--quiet", "--no-verify", "--message", "changed things");
     copy.must("push", "--quiet", "--no-verify", "origin", "main");
     copy.commit("sound");
+    expect(copy.push().passed).toBe(true);
+  });
+
+  it("lets a push through that holds a merge with the message Git wrote", () => {
+    const copy = makeCopy();
+    copy.commit("one");
+    copy.must("switch", "--quiet", "--create", "side");
+    copy.write("side.txt", "side");
+    copy.must("add", "--all");
+    copy.must("commit", "--quiet", "--message", GOOD);
+    copy.must("switch", "--quiet", "main");
+    copy.commit("two");
+    copy.must("merge", "--quiet", "--no-edit", "side");
     expect(copy.push().passed).toBe(true);
   });
 
