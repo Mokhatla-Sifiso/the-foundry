@@ -178,6 +178,8 @@ describe("production audit", () => {
   it.each([
     ["the service cannot be reached", { unreachable: true }],
     ["the service answers with nothing, so the known question finds nothing", { advisories: {} }],
+    ["the known question is rated high, not critical", { advisories: { minimist: "high" } }],
+    ["the known question is rated moderate", { advisories: { minimist: "moderate" } }],
     ["npm ends with an error although its report is clean", { exit: 1 }],
     [
       "npm ends with 0 although its report counts a high advisory",
