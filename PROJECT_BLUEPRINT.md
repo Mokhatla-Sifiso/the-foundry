@@ -1397,7 +1397,7 @@ not block the merge, so whoever merges reads the results first. Each check fails
   rated high or critical, or could not be asked or read. It covers the packages the live site
   ships with. Packages used only to build or test the site are not covered. It reads the
   advisories that `npm audit` knows of, so a passed audit does not mean that no weakness is known.
-  An advisory published by others can fail it on a day when nothing has changed.
+  An advisory published by others can fail its next run although nothing in the project has changed.
 - **Secret scan** (`.github/workflows/secret-scan.yml`, called by `ci.yml`): something that looks
   like a secret is found in the text files of the commits of the change. Before it reads them,
   every run proves that the scanner, with its built-in rules, catches a made-up key in the form of
