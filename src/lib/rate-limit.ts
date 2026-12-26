@@ -8,7 +8,8 @@ type Kind =
   | "access-request"
   | "contact"
   | "updates-subscribe"
-  | "updates-confirm";
+  | "updates-confirm"
+  | "privacy-consent";
 
 const POLICY: Record<Kind, { limit: number; minutes: number }> = {
   "otp-send": { limit: 5, minutes: 10 },
@@ -18,6 +19,7 @@ const POLICY: Record<Kind, { limit: number; minutes: number }> = {
   contact: { limit: 4, minutes: 10 },
   "updates-subscribe": { limit: 5, minutes: 10 },
   "updates-confirm": { limit: 10, minutes: 10 },
+  "privacy-consent": { limit: 30, minutes: 10 },
 };
 
 let redis: Redis | null | undefined;
