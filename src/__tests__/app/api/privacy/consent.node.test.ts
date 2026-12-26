@@ -9,7 +9,10 @@ jest.mock("next/headers", () => ({
 }));
 jest.mock("@/lib/auth/admin", () => ({ getSessionContext: jest.fn() }));
 jest.mock("@/lib/privacy/log", () => ({ logConsent: jest.fn() }));
-jest.mock("@/lib/rate-limit", () => ({ rateLimit: jest.fn(), clientIp: jest.fn(() => "1.2.3.4") }));
+jest.mock("@/lib/rate-limit", () => ({
+  rateLimit: jest.fn(),
+  clientIp: jest.requireActual("@/lib/rate-limit").clientIp,
+}));
 
 const KIND = "privacy-consent";
 const SOME = { necessary: true, functional: true, analytics: false };
@@ -25,6 +28,7 @@ const REFUSED: [name: string, body: unknown][] = [
   ["no choices", { action: "update" }],
   ["a choice the site does not have", { action: "update", choices: { ...SOME, marketing: true } }],
   ["a value that is not yes or no", { action: "update", choices: { ...SOME, analytics: "yes" } }],
+  ["a functional choice of 1", { action: "update", choices: { ...SOME, functional: 1 } }],
   ["a missing choice", { action: "update", choices: { necessary: true, functional: true } }],
   ["the necessary cookies refused", { action: "update", choices: { ...SOME, necessary: false } }],
   ["a list for the choices", { action: "update", choices: [true, true, false] }],
@@ -33,10 +37,10 @@ const REFUSED: [name: string, body: unknown][] = [
 const limit = rateLimit as jest.Mock;
 const session = getSessionContext as jest.Mock;
 const row = logConsent as jest.Mock;
-const post = (body: unknown): Request =>
+const post = (body: unknown, address = "1.2.3.4"): Request =>
   new Request("http://localhost/api/privacy/consent", {
     method: "POST",
-    headers: { "content-type": "application/json", "x-forwarded-for": "1.2.3.4" },
+    headers: { "content-type": "application/json", "x-forwarded-for": address },
     body: JSON.stringify(body),
   });
 
@@ -67,6 +71,26 @@ describe("POST /api/privacy/consent", () => {
   it("asks its own limit once, by the network address", async () => {
     await POST(post({ action: "update", choices: SOME }));
     expect(limit.mock.calls).toEqual([[KIND, expect.stringContaining("1.2.3.4")]]);
+  });
+
+  it("counts each network address by itself", async () => {
+    await POST(post({ action: "update", choices: SOME }, "5.6.7.8"));
+    await POST(post({ action: "update", choices: SOME }, "9.10.11.12"));
+    expect(limit.mock.calls).toEqual([
+      [KIND, "ip:5.6.7.8"],
+      [KIND, "ip:9.10.11.12"],
+    ]);
+  });
+
+  it("answers 500 and writes one line when the choice could not be saved", async () => {
+    const failure = new Error("made-up failure");
+    const said = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    row.mockRejectedValue(failure);
+    const response = await POST(post({ action: "update", choices: SOME }));
+    expect(response.status).toBe(500);
+    await expect(response.json()).resolves.toEqual({ message: "Could not record consent." });
+    expect(said.mock.calls).toEqual([["[privacy/consent]", failure]]);
+    said.mockRestore();
   });
 
   it("answers 429 and saves nothing over the limit", async () => {
