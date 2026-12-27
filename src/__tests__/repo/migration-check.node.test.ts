@@ -429,7 +429,7 @@ describe("the database the migration check works on", () => {
 
   it("asks a given server with its own user and database only, and fails without it", async () => {
     const { code, out } = await check(made([]), ["--server", `127.0.0.1:${port}`], live());
-    expect(out).toMatch(/does not answer/);
+    expect(out).toMatch(/the check on the server did not finish within 20 seconds/);
     expect(code).toBe(1);
     expect(new Set(calls).size).toBe(1);
     expect(calls[0]).toContain("user\0postgres\0database\0postgres\0");
