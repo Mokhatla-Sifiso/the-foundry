@@ -34,6 +34,7 @@ const REFUSED: [name: string, body: unknown][] = [
   ["a list for the choices", { action: "update", choices: [true, true, false] }],
   ["far too much", { action: "update", choices: SOME, more: "x".repeat(100_000) }],
 ];
+const SITE = "https://mzwakhe.dev";
 const limit = rateLimit as jest.Mock;
 const session = getSessionContext as jest.Mock;
 const row = logConsent as jest.Mock;
@@ -42,6 +43,15 @@ const post = (body: unknown, address = "1.2.3.4"): Request =>
     method: "POST",
     headers: { "content-type": "application/json", "x-forwarded-for": address },
     body: JSON.stringify(body),
+  });
+const from = (origin: string | null, inner = ""): Request =>
+  new Request(`${SITE}/api/privacy/consent`, {
+    method: "POST",
+    headers: {
+      ...(inner ? { host: inner, "x-forwarded-host": "mzwakhe.dev" } : { host: "mzwakhe.dev" }),
+      ...(origin === null ? {} : { origin }),
+    },
+    body: JSON.stringify({ action: "update", choices: SOME }),
   });
 
 beforeEach(() => {
@@ -66,6 +76,30 @@ describe("POST /api/privacy/consent", () => {
         expect(row.mock.calls).toEqual([[{ userId, action, payload: choices }]]);
       },
     );
+  });
+
+  it.each([
+    ["another website", "https://other.example"],
+    ["the origin null", "null"],
+  ])("refuses %s before it reads, counts or saves anything", async (_name, origin) => {
+    const request = from(origin);
+    const response = await POST(request);
+    expect([response.status, await response.json()]).toEqual([
+      403,
+      { message: "Requests must come from this site." },
+    ]);
+    expect(request.bodyUsed).toBe(false);
+    for (const asked of [limit, session, row]) expect(asked).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the site's own origin", SITE, ""],
+    ["no origin", null, ""],
+    ["the site's own origin behind the host's own address", SITE, "inner.invalid"],
+  ])("saves one choice sent from %s", async (_name, origin, inner) => {
+    const response = await POST(from(origin, inner));
+    expect(response.status).toBe(200);
+    expect(row.mock.calls).toEqual([[{ userId: undefined, action: "update", payload: SOME }]]);
   });
 
   it("asks its own limit once, by the network address", async () => {

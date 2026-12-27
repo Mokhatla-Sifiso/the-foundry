@@ -135,6 +135,14 @@ describe("parseConsent: valid input", () => {
   });
 });
 
+describe("the cookie policy's version", () => {
+  it("is the one visitors answered under, and an answer saved under it is still read", () => {
+    const saved = JSON.stringify({ v: "2026-11-11.v5", ts: 1, choices: ACCEPT_ALL });
+    expect(COOKIE_POLICY_VERSION).toBe("2026-11-11.v5");
+    expect(parseConsent(encodeURIComponent(saved))?.choices).toEqual(ACCEPT_ALL);
+  });
+});
+
 describe("serializeConsent", () => {
   it("produces a URL-encoded record carrying the current policy version", () => {
     const encoded = serializeConsent(ACCEPT_ALL);
