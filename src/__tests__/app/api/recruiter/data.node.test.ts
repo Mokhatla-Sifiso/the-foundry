@@ -28,7 +28,11 @@ const LOG = { id: "c1", userId: "u1", clientId: null, ...ANSWER, createdAt: day(
 const HELD: Record<string, Row[]> = { consentLogs: [LOG], sessions: [] };
 const pick = (row: Row, { select, omit = {} }: Asked): Row =>
   Object.fromEntries(Object.entries(row).filter(([key]) => (select ? select[key] : !omit[key])));
-const person = async ({ include = {} }: { include?: Record<string, Asked> }): Promise<Row> => ({
+const person = async (asked: {
+  where?: Row;
+  include?: Record<string, Asked>;
+}): Promise<Row | null> => (asked.where?.id === "u1" ? account(asked.include) : null);
+const account = (include: Record<string, Asked> = {}): Row => ({
   ...{ id: "u1", email: EMAIL, name: "Ada Made-Up" },
   ...Object.fromEntries(
     Object.keys(include).map((key) => [
@@ -47,7 +51,7 @@ const table = async (asked: Asked = {}): Promise<Row[]> =>
     .map((row) => pick(row, asked));
 const SENT = [ROWS[2], ROWS[1]].map((row) => pick(row, { omit: { reviewToken: true } }));
 const who = jest.mocked(getSessionContext);
-const account = db.user.findUnique as unknown as jest.Mock;
+const read = db.user.findUnique as unknown as jest.Mock;
 const requests = db.accessRequest.findMany as unknown as jest.Mock;
 const file = async (): Promise<Row> => JSON.parse(await (await GET()).text());
 
@@ -55,7 +59,7 @@ describe("GET /api/recruiter/data", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     who.mockResolvedValue({ userId: "u1", email: EMAIL, name: "Ada Made-Up", isAdmin: false });
-    account.mockImplementation(person);
+    read.mockImplementation(person);
     requests.mockImplementation(table);
   });
 
@@ -91,6 +95,6 @@ describe("GET /api/recruiter/data", () => {
       401,
       { message: "Sign in required." },
     ]);
-    for (const read of [account, requests]) expect(read).not.toHaveBeenCalled();
+    for (const one of [read, requests]) expect(one).not.toHaveBeenCalled();
   });
 });

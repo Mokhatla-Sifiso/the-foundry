@@ -44,6 +44,11 @@ describe("DELETE /api/recruiter/account", () => {
         { requests: { where: { email: WHO.email } } },
       ]),
     ]);
+    for (const [step, where] of [
+      [db.user.delete, { id: "u1" }],
+      [db.accessRequest.deleteMany, { email: WHO.email }],
+    ])
+      expect((step as unknown as jest.Mock).mock.calls).toEqual([[{ where }]]);
     expect([early, out.mock.calls.length]).toEqual([0, 1]);
     expect(error).not.toHaveBeenCalled();
   });
