@@ -88,19 +88,22 @@ Forward and links within a page, at two screen sizes.
 ## Package updates
 
 `.github/dependabot.yml` asks GitHub's Dependabot to propose updates once a week, on Monday at
-06:00 South African time: of the npm packages, and of the GitHub Actions the pipeline uses. Small
-updates of npm packages come together in one pull request; `next`, `better-auth` and the Prisma
-packages come apart from them. A new major version of an npm package is not proposed. At most two
-such pull requests are open for the packages and one for the pipeline.
+06:00 South African time: of the npm packages, and of the GitHub Actions the pipeline uses. Minor
+and patch updates of npm packages come together in one pull request, except that `next` and the
+`better-auth` packages each come alone and the Prisma packages come together. A new major version
+of an npm package is not proposed as a routine update. At most two such routine pull requests are
+open at once for the packages and one for the pipeline. The file groups security corrections apart
+from these: one group for the packages and one for the pipeline.
 
 None of these pull requests is merged as it stands. The team makes the update in a pull request of
 its own, which gets its preview and every check, and Dependabot's is then closed.
 
-Dependabot's own pull requests get no preview. For them the rule that a change is checked on its
-preview is not met.
+Dependabot's own pull requests get no preview, so they do not meet this project's rule that a
+change is checked on its preview.
 
-The DevOps engineer answers each of them: within 7 days when it corrects a security advisory,
-within 30 days otherwise. The answer is the team's own pull request, or closing it with the reason.
+The DevOps engineer deals with each within 7 days of its opening when it corrects a security
+advisory, and within 30 days otherwise: either the team's own pull request is merged, or
+Dependabot's is closed with the reason.
 
 ## Rollback
 
