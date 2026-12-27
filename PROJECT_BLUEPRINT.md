@@ -468,7 +468,7 @@ The most substantial subsystem: a passwordless, email-OTP recruiter access flow 
 - `database: prismaAdapter(db, { provider: "postgresql" })`.
 - `emailAndPassword: { enabled: false }` (OTP only).
 - `user.additionalFields.name` is `{ type:"string", required:false, input:false }`. **required:false + input:false is deliberate**: making `name` required broke OTP sign-in (the schema default is `""`, filled later from the signup form/whitelist).
-- `session`: `expiresIn: 14 days`, `updateAge: 1 day`, `cookieCache: { enabled:true, maxAge: 5 min }`.
+- `session`: `expiresIn: 14 days`, `updateAge: 1 day`, `cookieCache: { enabled:false }`.
 - `plugins`: `emailOTP({ otpLength:6, expiresIn: 5 min, allowedAttempts:5, overrideDefaultEmailVerification:true, sendVerificationOTP → sendOtpEmail(email, otp) })`, then `nextCookies()`.
 - The catch-all route `app/api/auth/[...all]/route.ts` answers 404 to GET and POST and imports nothing: no page uses the library's own addresses, and the site calls the library inside the server.
 - **Client** (`lib/auth/client.ts`): `createAuthClient({ baseURL: NEXT_PUBLIC_AUTH_URL ?? "/", plugins:[emailOTPClient()] })`; re-exports `useSession`, `signOut`.
@@ -541,7 +541,7 @@ Enterprise-grade consent + data-subject rights, tuned for GDPR / CCPA / POPIA.
 
 **Policy versions (`lib/privacy/policy.ts`)**: `PRIVACY_POLICY_VERSION = COOKIE_POLICY_VERSION = TERMS_VERSION = "2026-06-23.v1"`; `DATA_CONTROLLER = { name:"Mzwakhe Mokhatla", email, location:"South Africa" }`; `DATA_RETENTION_DAYS = 365`.
 
-**Cookie inventory (`lib/privacy/cookies.ts`)**: `CookieCategory = "necessary" | "functional" | "analytics"`. `COOKIE_INVENTORY` documents each real cookie/storage item: `better-auth.session_token` (necessary, 14d), `better-auth.session_data` (necessary, 5min), `consent` (necessary, 12mo), `studio-theme` (functional, localStorage). `CATEGORY_META` gives label/description/`alwaysOn` per category (necessary alwaysOn); `CATEGORY_ORDER`; `inventoryByCategory()`.
+**Cookie inventory (`lib/privacy/cookies.ts`)**: `CookieCategory = "necessary" | "functional" | "analytics"`. `COOKIE_INVENTORY` documents each real cookie/storage item: `better-auth.session_token` (necessary, 14d), `consent` (necessary, 12mo), `studio-theme` (functional, localStorage). `CATEGORY_META` gives label/description/`alwaysOn` per category (necessary alwaysOn); `CATEGORY_ORDER`; `inventoryByCategory()`.
 
 **Consent record (`lib/privacy/consent.ts`)**: the `consent` cookie stores `{ v, ts, choices:{necessary:true, functional, analytics} }`, URI-encoded JSON, `Max-Age = 1 year`. `parseConsent` returns `null` if the version doesn't match the current policy (so a policy bump re-prompts everyone). `serializeConsent` stamps the current version + `Date.now()`. `DEFAULT_REJECTED` (only necessary) / `ACCEPT_ALL`. `isGranted(record, category)`: necessary always true.
 
@@ -2028,7 +2028,7 @@ export const auth = betterAuth({
   session: {
     expiresIn: 60 * 60 * 24 * 14,
     updateAge: 60 * 60 * 24,
-    cookieCache: { enabled: true, maxAge: 60 * 5 },
+    cookieCache: { enabled: false },
   },
   plugins: [
     emailOTP({
@@ -2451,15 +2451,6 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
     purpose:
       "Identifies your authenticated session after sign-in so you don't have to verify your email on every request.",
     duration: "14 days",
-  },
-  {
-    name: "better-auth.session_data",
-    storage: "cookie",
-    category: "necessary",
-    party: "first",
-    purpose:
-      "Short-lived cache of your session so pages can render without an extra database lookup.",
-    duration: "5 minutes",
   },
   {
     name: "consent",
@@ -6653,9 +6644,13 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth/server";
 import { db } from "@/lib/db";
 import { isWhitelisted } from "@/lib/auth/admin";
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export async function POST(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const payload = await request.json().catch(() => null);
     const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
     if (!EMAIL_RE.test(email)) {
@@ -6693,10 +6688,14 @@ import { auth } from "@/lib/auth/server";
 import { isWhitelisted } from "@/lib/auth/admin";
 import { db } from "@/lib/db";
 import { fetchAccount } from "@/lib/auth/profile";
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const OTP_RE = /^\d{6}$/;
 export async function POST(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const payload = await request.json().catch(() => null);
     const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
     const otp = typeof payload?.otp === "string" ? payload.otp.trim() : "";
@@ -6749,8 +6748,12 @@ export async function POST(request: Request): Promise<Response> {
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth/server";
-export async function POST(): Promise<Response> {
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
+export async function POST(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const hdrs = await headers();
     await auth.api.signOut({ headers: hdrs });
     return NextResponse.json({ ok: true });
@@ -6769,8 +6772,12 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth/server";
 import { isWhitelisted } from "@/lib/auth/admin";
 import { validateSignup } from "@/lib/auth/validation";
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
 export async function POST(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const payload = await request.json().catch(() => null);
     const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
     const adminGate = email ? await isWhitelisted(email) : false;
@@ -6807,9 +6814,13 @@ import { fetchAccount } from "@/lib/auth/profile";
 import { validateSignup } from "@/lib/auth/validation";
 import { logConsent } from "@/lib/privacy/log";
 import { PRIVACY_POLICY_VERSION, TERMS_VERSION } from "@/lib/privacy/policy";
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
 const OTP_RE = /^\d{6}$/;
 export async function POST(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const payload = await request.json().catch(() => null);
     const otp = typeof payload?.otp === "string" ? payload.otp.trim() : "";
     if (!OTP_RE.test(otp)) {
@@ -9319,7 +9330,7 @@ export const metadata: Metadata = {
 };
 export default function CookiePage(): React.ReactElement {
   return (
-    <LegalLayout title="Cookie Policy" version={COOKIE_POLICY_VERSION} updatedAt="23 June 2026">
+    <LegalLayout title="Cookie Policy" version={COOKIE_POLICY_VERSION} updatedAt="27 December 2026">
       <h2>About this list</h2>
       <p>
         Every cookie and browser-storage key this site sets is listed below. The list is rendered

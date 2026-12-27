@@ -5,8 +5,12 @@ import { db } from "@/lib/db";
 import { isWhitelisted } from "@/lib/auth/admin";
 import { rateLimit, clientIp } from "@/lib/rate-limit";
 import { isEmail } from "@/lib/auth/validation";
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
 export async function POST(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const payload = await request.json().catch(() => null);
     const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
     if (!isEmail(email)) {

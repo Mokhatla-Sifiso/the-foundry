@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
-import { isSameOrigin } from "@/lib/request";
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
 import { RATE_LIMITED, SERVER_ERROR } from "@/lib/updates/messages";
 import { subscribe } from "@/lib/updates/subscribers";
 import { parseSubscribe } from "@/lib/updates/validation";
@@ -8,7 +8,7 @@ import { parseSubscribe } from "@/lib/updates/validation";
 export async function POST(request: Request): Promise<Response> {
   try {
     if (!isSameOrigin(request.headers)) {
-      return NextResponse.json({ message: "Requests must come from this site." }, { status: 403 });
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
     }
     const input = parseSubscribe(await request.json().catch(() => null));
     if (!input.ok) {
