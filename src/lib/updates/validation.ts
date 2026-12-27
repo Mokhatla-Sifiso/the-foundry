@@ -1,7 +1,6 @@
-import { normalizeEmail } from "@/lib/auth/validation";
+import { isEmail, MAX_EMAIL_LENGTH, normalizeEmail } from "@/lib/auth/validation";
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-export const MAX_EMAIL_LENGTH = 254;
+export { MAX_EMAIL_LENGTH };
 
 export type SubscribeInput =
   | Readonly<{ ok: true; email: string }>
@@ -15,7 +14,7 @@ export function parseSubscribe(raw: unknown): SubscribeInput {
     return { ok: true, bot: true };
   }
   const email = typeof body.email === "string" ? normalizeEmail(body.email) : "";
-  if (email.length > MAX_EMAIL_LENGTH || !EMAIL_RE.test(email)) {
+  if (!isEmail(email)) {
     return { ok: false, field: "email", message: "Enter an email address like name@company.com." };
   }
   if (body.consent !== true) {
