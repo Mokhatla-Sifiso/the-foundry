@@ -93,17 +93,22 @@ describe("Privacy Policy: access requests", () => {
   it.each([
     `Access requests: when you ask for access through guest or executive entry, I keep your name, your email, what you asked for, your message, when you sent it, and what I decided and when. I use these to answer you. From ${ASKED}, no network address or browser details are saved with a request. Requests sent on or before ${ASKED} may still hold them; these have not yet been removed. A request stays until you ask me to delete it.`,
     "Contract / pre-contract (GDPR Art. 6(1)(b)), you give your details, at sign-up or in an access request, to take a step toward a hiring conversation or to get the access you ask for.",
-    "Neon (Postgres database, EU-West-2), stores user records, access requests and consent logs.",
-    "Resend, delivers the one-time verification code, the emails about access requests, and the launch update confirmation and announcement.",
-    'Access, export your account data as JSON via /recruiter → "Export my data". That file does not hold everything: access requests are not in it, and older records may hold details it leaves out. Email me and I will send you the rest.',
-    'Erasure, delete your account and the profile data with it via /recruiter → "Delete my account". Access requests do not go with it: email me and I will delete them.',
+    "Contact messages: when you use the contact form, your name, your email, what it is about and your message are emailed to me. The site does not save them in its database. I keep the email until I delete it; ask me and I will. Sending one counts attempts by network address for a short time, to stop abuse.",
+    "Legitimate interest (Art. 6(1)(f)), fraud prevention, answering the messages you send me, and anonymous cookieless performance monitoring (Vercel Speed Insights).",
+    "), stores user records, access requests and consent logs.",
+    "Resend, delivers the one-time verification code, the emails about access requests, your contact form message, and the launch update confirmation and announcement.",
+    'Access, export your account data as JSON via /recruiter → "Export my data". That file does not hold everything: access requests, contact messages and a launch update sign-up are not in it, and older records may hold details it leaves out. Email me and I will send you the rest.',
+    'Erasure, delete your account and the profile data with it via /recruiter → "Delete my account". Access requests, contact messages and a launch update sign-up do not go with it: email me and I will delete them.',
+    "None of these is deleted by age. A sign-in that has run out may be removed if its browser comes back with it.",
   ])("says: %s", (words) => {
     const { container } = render(<PrivacyPage />);
     expect((container.textContent ?? "").replace(/[“”]/g, '"')).toContain(words);
   });
 
-  it("no longer says that the export or the deletion is of everything", () => {
+  it("does not say that the export or the deletion is of everything, or where data is", () => {
     const { container } = render(<PrivacyPage />);
-    expect(container.textContent).not.toMatch(/everything I hold|all associated/);
+    expect(container.textContent).not.toMatch(
+      /everything I hold|all associated|primarily in the EU|EU region/,
+    );
   });
 });
