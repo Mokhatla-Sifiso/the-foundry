@@ -65,7 +65,7 @@ export function Otp({ email, onVerify, error, onResend, signIn }: OtpProps): Rea
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") onResend();
       }}
-      style={{ color: "var(--candy)", fontWeight: 700 }}
+      className="resend"
     >
       Resend
     </a>

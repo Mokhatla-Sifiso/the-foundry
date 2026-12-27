@@ -4732,7 +4732,7 @@ export function Otp({ email, onVerify, error, onResend, signIn }: OtpProps): Rea
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") onResend();
       }}
-      style={{ color: "var(--candy)", fontWeight: 700 }}
+      className="resend"
     >
       Resend
     </a>
@@ -9976,6 +9976,7 @@ export default function RecruiterPage(): React.ReactElement {
 ```css
 :root {
   --candy: #b2d5e5;
+  --link: var(--candy);
   --font: var(--font-onest), "Onest", system-ui, sans-serif;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -9993,6 +9994,7 @@ html[data-theme="light"] {
   --field-line: rgba(2, 8, 12, 0.12);
   --field-focus: #06181f;
   --accent: var(--candy);
+  --link: #2a6f93;
   --btn: #07090a;
   --btn-fg: #eef5f8;
   --ok: #1f8a5b;
@@ -10353,6 +10355,22 @@ html[data-theme="light"] .alt a {
 html[data-theme="light"] .note .b {
   color: #2a6f93;
 }
+.resend {
+  position: relative;
+  color: var(--link);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.resend::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 44px;
+  transform: translateY(-50%);
+}
 .note code {
   font-weight: 700;
   color: var(--fg);
@@ -10513,13 +10531,18 @@ html[data-theme="light"] .note .b {
 .signout {
   background: none;
   border: none;
-  color: var(--muted);
-  font-size: 13px;
+  color: var(--link);
+  font-size: 14px;
+  font-weight: 600;
+  min-height: 44px;
   cursor: pointer;
   margin-top: 18px;
   font-family: inherit;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+.alt .signout {
+  margin-top: 0;
 }
 
 .howto {
