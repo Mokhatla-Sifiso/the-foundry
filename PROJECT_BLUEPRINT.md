@@ -14,7 +14,7 @@
 1. Scaffold a Next.js 16 App-Router + TypeScript project (Section 6).
 2. Install the exact dependencies in Section 2 (`package.json` in the Appendix is authoritative).
 3. Recreate the config files (Section 6, Appendix): `tsconfig.json`, `next.config.ts`, `postcss.config.mjs`, `eslint.config.mjs`, `.prettierrc.json`, `prisma.config.ts`, `jest.config.ts`, `jest.setup.ts`, `.nvmrc`, CI workflows.
-4. Recreate the Prisma schema (Section 7), provision Neon Postgres, `prisma db push`, `prisma db seed`.
+4. Recreate the Prisma schema (Section 7), provision Neon Postgres, copy `prisma/migrations` from the repository (this document does not hold it), `prisma migrate deploy`, `prisma db seed`.
 5. Recreate `src/` exactly from the Appendix. The dependency order that avoids forward-references: `lib/` → `hooks/` → `components/primitives` → `components/*` → `app/`.
 6. Recreate `src/app/globals.css` (design system, Section 8 + Appendix).
 7. Supply the binary assets (Section 5), set env vars (Section 4), run `npm run dev`.
@@ -616,7 +616,7 @@ A hook in `.githooks` repeats the title rule on the machine once `core.hooksPath
 
 - **Build**: `prisma generate && next build`; **postinstall**: `prisma generate` (both required so `@prisma/client` exists on Vercel; a Prisma 7 gotcha).
 - **Env vars** on Vercel: `DATABASE_URL`, `DIRECT_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` (= the deployed origin), `RESEND_API_KEY`, `RESEND_FROM`, and optionally `NEXT_PUBLIC_SITE_URL` / `NEXT_PUBLIC_AUTH_URL`.
-- **DB provisioning**: `npx prisma db push` (first time) or `migrate deploy`, then `npx prisma db seed` (seeds the founding admin).
+- **DB provisioning**: `npx prisma migrate deploy`, then `npx prisma db seed` (seeds the founding admin).
 - **Custom domain (v1 launch)**, from `README.md`: buy + add the domain in Vercel → Domains; add the DNS records; set `NEXT_PUBLIC_SITE_URL` (+ matching `BETTER_AUTH_URL`) in Vercel env; update `RESEND_FROM` to a verified-domain sender; redeploy; verify `/sitemap.xml` and `/robots.txt` reference the new domain.
 
 ---
@@ -626,7 +626,7 @@ A hook in `.githooks` repeats the title rule on the machine once `core.hooksPath
 ```bash
 cp .env.example .env.local
 npm install
-npx prisma db push
+npx prisma migrate deploy
 npx prisma db seed
 npm run dev
 ```
@@ -650,7 +650,7 @@ Useful: `npm run typecheck`, `npm run test`, `npm run test:coverage`, `npm run l
 
 1. Scaffold Next 16 + TS + Tailwind v4 (no `tailwind.config.js`); set `tsconfig` paths, `postcss`, `eslint`, `prettier`.
 2. `npm i` the exact deps (Appendix `package.json`).
-3. Add `prisma/schema.prisma` (Section 7) + `prisma.config.ts` + `prisma/seed.ts`; provision Neon; `db push`; `db seed`.
+3. Add `prisma/schema.prisma` (Section 7) + `prisma.config.ts` + `prisma/seed.ts`; provision Neon; copy `prisma/migrations` from the repository; `migrate deploy`; `db seed`.
 4. Recreate `src/lib/**` (site-url, constants, colors, db, api, recruiter, lenis-bus, auth/_, privacy/_).
 5. Recreate `src/hooks/**`, then `src/components/**` (primitives → nav/sections/devices/legal/privacy/recruiter), then `src/app/**` (layout, page, error, api routes, legal, recruiter, robots/sitemap).
 6. Recreate `src/app/globals.css`, `src/app/recruiter/recruiter.css`, `src/components/legal/legal.css`, `src/components/privacy/consent.css` verbatim (Appendix).

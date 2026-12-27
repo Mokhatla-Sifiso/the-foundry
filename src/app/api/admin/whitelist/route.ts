@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { HttpError, requireAdmin } from "@/lib/auth/admin";
+import { MAX_EMAIL_LENGTH } from "@/lib/auth/validation";
 export async function GET(): Promise<Response> {
   try {
     await requireAdmin();
@@ -22,7 +23,7 @@ export async function POST(request: Request): Promise<Response> {
     } | null;
     const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
     const name = typeof payload?.name === "string" ? payload.name.trim() : "";
-    if (!email || !email.includes("@")) {
+    if (!email.includes("@") || email.length > MAX_EMAIL_LENGTH) {
       throw new HttpError(400, "A valid email is required.");
     }
     if (!name) {
