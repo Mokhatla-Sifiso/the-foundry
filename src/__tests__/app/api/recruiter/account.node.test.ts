@@ -17,6 +17,14 @@ jest.mock("@/lib/db", () => ({
 const WHO = { userId: "u1", email: "ada@firm.invalid", name: "Ada Made-Up", isAdmin: false };
 const NOT_HERE =
   "Admin accounts can't be deleted from here. Remove the email from the admin whitelist first.";
+const SITE = "https://mzwakhe.dev";
+const NOT_OURS = "Requests must come from this site.";
+const remove: (request: Request) => Promise<Response> = DELETE;
+const send = (origin?: string): Promise<Response> => {
+  const headers = { host: "inner.invalid", "x-forwarded-host": "mzwakhe.dev" };
+  const sent = { method: "DELETE", headers: { ...headers, ...(origin && { origin }) } };
+  return remove(new Request(`${SITE}/api/recruiter/account`, sent));
+};
 const who = jest.mocked(getSessionContext);
 const together = db.$transaction as unknown as jest.Mock;
 const out = auth.api.signOut as unknown as jest.Mock;
@@ -36,7 +44,7 @@ describe("DELETE /api/recruiter/account", () => {
       await new Promise(setImmediate);
       early = out.mock.calls.length;
     });
-    const response = await DELETE();
+    const response = await send(SITE);
     expect([response.status, await response.json()]).toEqual([200, { ok: true }]);
     expect(together.mock.calls.map(([steps]) => new Set(steps))).toEqual([
       new Set([
@@ -55,7 +63,7 @@ describe("DELETE /api/recruiter/account", () => {
 
   it("says that it failed, and leaves the person signed in, when the deletion fails", async () => {
     together.mockRejectedValue(new Error("made-up failure"));
-    const response = await DELETE();
+    const response = await send();
     expect([response.status, await response.json()]).toEqual([
       500,
       { message: "Could not delete account." },
@@ -66,18 +74,21 @@ describe("DELETE /api/recruiter/account", () => {
 
   it("answers that the account is deleted when signing out afterwards fails", async () => {
     out.mockRejectedValue(new Error("made-up failure"));
-    const response = await DELETE();
+    const response = await send();
     expect([response.status, await response.json()]).toEqual([200, { ok: true }]);
     expect(together).toHaveBeenCalledTimes(1);
   });
 
   it.each([
-    ["a visitor who is not signed in", null, 401, "Sign in required."],
-    ["an administrator", { ...WHO, isAdmin: true }, 403, NOT_HERE],
-  ])("deletes nothing for %s", async (_who, context, status, message) => {
+    ["a visitor who is not signed in", null, 401, "Sign in required.", SITE],
+    ["an administrator", { ...WHO, isAdmin: true }, 403, NOT_HERE, SITE],
+    ["another website", WHO, 403, NOT_OURS, "https://other.example"],
+    ["the origin null", WHO, 403, NOT_OURS, "null"],
+  ])("deletes nothing for %s", async (_who, context, status, message, origin) => {
     who.mockResolvedValue(context);
-    const response = await DELETE();
+    const response = await send(origin);
     expect([response.status, await response.json()]).toEqual([status, { message }]);
+    expect(who).toHaveBeenCalledTimes(origin === SITE ? 1 : 0);
     for (const step of [together, db.user.delete, db.accessRequest.deleteMany, out])
       expect(step).not.toHaveBeenCalled();
   });
