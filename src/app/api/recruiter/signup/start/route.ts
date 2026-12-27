@@ -2,13 +2,22 @@ import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth/server";
 import { isWhitelisted } from "@/lib/auth/admin";
-import { validateSignup } from "@/lib/auth/validation";
+import { MAX_EMAIL_LENGTH, validateSignup, WRONG_ADDRESS } from "@/lib/auth/validation";
 import { recruiterBypassAllows } from "@/lib/auth/bypass";
 import { rateLimit, clientIp } from "@/lib/rate-limit";
+const NOT_SENT = "Could not send your code. Please try again in a few minutes.";
+
+function isRefusedAddress(err: unknown): boolean {
+  return (err as { body?: { code?: unknown } } | null)?.body?.code === "INVALID_EMAIL";
+}
+
 export async function POST(request: Request): Promise<Response> {
   try {
     const payload = await request.json().catch(() => null);
     const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
+    if (email.length > MAX_EMAIL_LENGTH) {
+      return NextResponse.json(WRONG_ADDRESS, { status: 400 });
+    }
     const hdrs = await headers();
     const ip = clientIp(hdrs);
     const allowed =
@@ -36,8 +45,8 @@ export async function POST(request: Request): Promise<Response> {
     });
     return NextResponse.json({ ok: true });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Could not send code.";
     console.error("[recruiter/signup/start]", err);
-    return NextResponse.json({ message }, { status: 500 });
+    if (isRefusedAddress(err)) return NextResponse.json(WRONG_ADDRESS, { status: 400 });
+    return NextResponse.json({ message: NOT_SENT }, { status: 500 });
   }
 }

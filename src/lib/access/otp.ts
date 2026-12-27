@@ -5,8 +5,8 @@ import { db } from "@/lib/db";
 import { logConsent } from "@/lib/privacy/log";
 import { PRIVACY_POLICY_VERSION, TERMS_VERSION } from "@/lib/privacy/policy";
 import { rateLimit, clientIp } from "@/lib/rate-limit";
+import { isEmail } from "@/lib/auth/validation";
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const OTP_RE = /^\d{6}$/;
 
 export function hasAcceptedAgreements(payload: unknown): boolean {
@@ -24,7 +24,7 @@ export async function startOtp(request: Request, tag: string): Promise<Response>
     const payload = await request.json().catch(() => null);
     const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
     const name = typeof payload?.name === "string" ? payload.name.trim() : "";
-    if (!EMAIL_RE.test(email)) {
+    if (!isEmail(email)) {
       return NextResponse.json({ message: "Enter a valid email address." }, { status: 400 });
     }
     if (name.length < 2) {
@@ -57,7 +57,7 @@ export async function verifyOtp(request: Request, tag: string): Promise<Response
     const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
     const otp = typeof payload?.otp === "string" ? payload.otp.trim() : "";
     const name = typeof payload?.name === "string" ? payload.name.trim() : "";
-    if (!EMAIL_RE.test(email)) {
+    if (!isEmail(email)) {
       return NextResponse.json({ message: "Enter a valid email address." }, { status: 400 });
     }
     if (!OTP_RE.test(otp)) {

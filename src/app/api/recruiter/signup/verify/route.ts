@@ -4,7 +4,7 @@ import { auth } from "@/lib/auth/server";
 import { db } from "@/lib/db";
 import { isWhitelisted } from "@/lib/auth/admin";
 import { fetchAccount } from "@/lib/auth/profile";
-import { validateSignup } from "@/lib/auth/validation";
+import { MAX_EMAIL_LENGTH, validateSignup, WRONG_ADDRESS } from "@/lib/auth/validation";
 import { recruiterBypassAllows } from "@/lib/auth/bypass";
 import { logConsent } from "@/lib/privacy/log";
 import { PRIVACY_POLICY_VERSION, TERMS_VERSION } from "@/lib/privacy/policy";
@@ -17,6 +17,11 @@ export async function POST(request: Request): Promise<Response> {
     if (!OTP_RE.test(otp)) {
       return NextResponse.json({ message: "Enter the 6-digit code." }, { status: 400 });
     }
+    const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
+    if (email.length > MAX_EMAIL_LENGTH) {
+      return NextResponse.json(WRONG_ADDRESS, { status: 400 });
+    }
+
     const hdrs = await headers();
     if (!(await rateLimit("otp-verify", `ip:${clientIp(hdrs)}`))) {
       return NextResponse.json(
@@ -24,7 +29,6 @@ export async function POST(request: Request): Promise<Response> {
         { status: 429 },
       );
     }
-    const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
     const allowPersonalEmail = email
       ? (await isWhitelisted(email)) || recruiterBypassAllows(email)
       : false;
