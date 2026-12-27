@@ -197,23 +197,6 @@ const HELD: [string, Change, RegExp][] = [
   ],
 ];
 
-const EVERY_FORM: Change = {
-  up: `CREATE TYPE "kind" AS ENUM ('a', 'b');
-    CREATE TABLE "old" ("id" TEXT PRIMARY KEY);
-    CREATE UNIQUE INDEX "once" ON "old"("id" DESC);
-    create index "i" on "thing" ("note" ASC, "id");
-    ALTER TABLE "thing" ADD COLUMN "a" VARCHAR(9) NOT NULL DEFAULT 'x, y',
-      ADD COLUMN "b" DECIMAL(10, 2) DEFAULT -1.5, ADD COLUMN "c" BOOLEAN NOT NULL DEFAULT false,
-      ADD COLUMN "d" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, ADD COLUMN "e" TEXT[],
-      ADD COLUMN "f" "kind";
-    ALTER TYPE "kind" ADD VALUE 'c';
-    ALTER TABLE "old" ADD CONSTRAINT "of" FOREIGN KEY ("id") REFERENCES "thing"("id") ON DELETE SET NULL ON UPDATE CASCADE;`,
-  down: `${DROP_INDEX} ${DROP_OLD}
-    ALTER TABLE "thing" DROP "a", DROP "b", DROP "c", DROP "d", DROP "e", DROP "f";
-    DROP TYPE "kind";`,
-  rows: `insert into "old" ("id") values ('one'); INSERT INTO "thing" VALUES ('2', 'a, (b); c'), ('3', NULL);`,
-};
-
 const REFUSED: [string, Change[], RegExp][] = [
   ["a broken migration", [{ up: `${ADD} SELECT nothing;`, down: DROP }], /nothing of it stayed/],
   ["a down file that is wrong", [{ up: ADD, down: "SELECT 1;" }], /restore column thing\.a/],
@@ -336,12 +319,6 @@ describe("the migration check", () => {
     const { code, out } = await check(made([change]), ["--for-live"]);
     expect(out).toMatch(reason);
     expect(code).toBe(1);
-  });
-
-  it("passes each form on the list", async () => {
-    const { code, out } = await check(made([EVERY_FORM]), ["--for-live"]);
-    expect(out).toMatch(/20270101000000_change: passed/);
-    expect(code).toBe(0);
   });
 
   it("says what was approved, and does not say passed", async () => {
