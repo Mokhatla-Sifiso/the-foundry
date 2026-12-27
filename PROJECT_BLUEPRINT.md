@@ -470,6 +470,7 @@ The most substantial subsystem: a passwordless, email-OTP recruiter access flow 
 - `emailAndPassword: { enabled: false }` (OTP only).
 - `user.additionalFields.name` is `{ type:"string", required:false, input:false }`. **required:false + input:false is deliberate**: making `name` required broke OTP sign-in (the schema default is `""`, filled later from the signup form/whitelist).
 - `session`: `expiresIn: 14 days`, `updateAge: 1 day`, `cookieCache: { enabled:false }`.
+- `databaseHooks.session.create.before`: a new sign-in is saved with `ipAddress` and `userAgent` empty, at every way in.
 - `plugins`: `emailOTP({ otpLength:6, expiresIn: 5 min, allowedAttempts:5, overrideDefaultEmailVerification:true, sendVerificationOTP → sendOtpEmail(email, otp) })`, then `nextCookies()`.
 - The catch-all route `app/api/auth/[...all]/route.ts` answers 404 to GET and POST and imports nothing: no page uses the library's own addresses, and the site calls the library inside the server.
 - **Client** (`lib/auth/client.ts`): `createAuthClient({ baseURL: NEXT_PUBLIC_AUTH_URL ?? "/", plugins:[emailOTPClient()] })`; re-exports `useSession`, `signOut`.
@@ -1550,6 +1551,9 @@ blank to keep it off.
 3. GA now loads **only** for visitors who accept the "Analytics" cookie
    category. Withdrawing consent disables it and clears its cookies. Read the
    numbers in the GA dashboard (Reports → Realtime / Engagement → Pages).
+4. GA and Speed Insights are given a page's origin and path, so `utm_` marks in a
+   link do not show up there. GA counts a visit that begins on one of the two
+   launch update pages from the next page that is loaded whole.
 
 To verify: set the ID, open the site and click **Accept all**. A `_ga` cookie
 appears and the visit shows up in GA Realtime within a few seconds.
@@ -2050,6 +2054,11 @@ export const auth = betterAuth({
     expiresIn: 60 * 60 * 24 * 14,
     updateAge: 60 * 60 * 24,
     cookieCache: { enabled: false },
+  },
+  databaseHooks: {
+    session: {
+      create: { before: async () => ({ data: { ipAddress: null, userAgent: null } }) },
+    },
   },
   plugins: [
     emailOTP({
@@ -2553,7 +2562,7 @@ export async function logConsent(args: {
 ### `src/lib/privacy/policy.ts`
 
 ```typescript
-export const PRIVACY_POLICY_VERSION = "2026-12-27.v7";
+export const PRIVACY_POLICY_VERSION = "2026-12-27.v10";
 export const COOKIE_POLICY_VERSION = "2026-06-23.v1";
 export const TERMS_VERSION = "2026-06-23.v1";
 export const DATA_CONTROLLER = {
@@ -4438,7 +4447,7 @@ export function Approved({ account, onSignOut, onDeleted }: ApprovedProps): Reac
     if (
       typeof window !== "undefined" &&
       !window.confirm(
-        "Delete your account? This can't be undone. Access requests you sent are not deleted with it: to have them deleted, email the address in the Privacy Policy. You'll need to request access again to download the CV.",
+        "Delete your account? This can't be undone. The access requests sent with this email are deleted with it, including any still waiting for an answer. Not deleted: my emails about them, requests sent under another address, contact messages and a launch update sign-up. To have those deleted, write to the address in the Privacy Policy. Cookie answers you gave while signed out are not linked to your account, so they stay. You'll need to request access again to download the CV.",
       )
     ) {
       return;
@@ -4502,7 +4511,8 @@ export function Approved({ account, onSignOut, onDeleted }: ApprovedProps): Reac
           delete it entirely.
         </p>
         <p>
-          The buttons below do not yet cover everything, such as access requests: for the rest,
+          The buttons below cover your account and the access requests sent with this email. They do
+          not cover everything, such as contact messages or a launch update sign-up: for the rest,
           email the address in the Privacy Policy.
         </p>
         <div className="privacy-tools-actions">
@@ -6538,8 +6548,12 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth/server";
 import { db } from "@/lib/db";
 import { getSessionContext } from "@/lib/auth/admin";
-export async function DELETE(): Promise<Response> {
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
+export async function DELETE(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const ctx = await getSessionContext();
     if (!ctx) {
       return NextResponse.json({ message: "Sign in required." }, { status: 401 });
@@ -6553,11 +6567,13 @@ export async function DELETE(): Promise<Response> {
         { status: 403 },
       );
     }
-    const hdrs = await headers();
+    await db.$transaction([
+      db.accessRequest.deleteMany({ where: { email: ctx.email } }),
+      db.user.delete({ where: { id: ctx.userId } }),
+    ]);
     try {
-      await auth.api.signOut({ headers: hdrs });
+      await auth.api.signOut({ headers: await headers() });
     } catch {}
-    await db.user.delete({ where: { id: ctx.userId } });
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("[recruiter/account] delete failed", err);
@@ -6585,7 +6601,14 @@ export async function GET(): Promise<Response> {
         recruiterProfile: true,
         sessions: { select: { id: true, ipAddress: true, userAgent: true, createdAt: true } },
         consentLogs: {
-          select: { action: true, payload: true, policyVer: true, createdAt: true },
+          select: {
+            action: true,
+            payload: true,
+            policyVer: true,
+            ipAddress: true,
+            userAgent: true,
+            createdAt: true,
+          },
           orderBy: { createdAt: "asc" },
         },
       },
@@ -6593,6 +6616,11 @@ export async function GET(): Promise<Response> {
     if (!user) {
       return NextResponse.json({ message: "Account not found." }, { status: 404 });
     }
+    const accessRequests = await db.accessRequest.findMany({
+      where: { email: ctx.email },
+      omit: { reviewToken: true },
+      orderBy: { createdAt: "asc" },
+    });
     const snapshot = {
       exportedAt: new Date().toISOString(),
       policyVersions: {
@@ -6616,6 +6644,7 @@ export async function GET(): Promise<Response> {
       },
       profile: user.recruiterProfile,
       sessions: user.sessions,
+      accessRequests,
     };
     return new NextResponse(JSON.stringify(snapshot, null, 2), {
       status: 200,
@@ -9445,6 +9474,7 @@ import { LegalLayout } from "@/components/legal/LegalLayout";
 import { DATA_CONTROLLER, PRIVACY_POLICY_VERSION } from "@/lib/privacy/policy";
 const SINCE = "27 December 2026";
 const ASKED = "27 December 2026";
+const ENTERED = "27 December 2026";
 const UPDATED = "27 December 2026";
 export const metadata: Metadata = {
   title: "Privacy Policy",
@@ -9467,15 +9497,20 @@ export default function PrivacyPage(): React.ReactElement {
       </p>
       <ul>
         <li>
-          <strong>Account details</strong>, your full name, work email, company, role you&apos;re
-          hiring for, and a company website / LinkedIn URL. You give this when you request access.
+          <strong>Account details</strong>: when you enter the emailed code at guest, executive or
+          recruiter entry, the site makes an account with your email address, if you have none yet,
+          also if you go no further. It holds your name and email; recruiter sign-up adds your
+          company, the role you&apos;re hiring for and a company website / LinkedIn URL.
         </li>
         <li>
           <strong>Access requests</strong>: when you ask for access through guest or executive
           entry, I keep your name, your email, what you asked for, your message, when you sent it,
           and what I decided and when. I use these to answer you. From {ASKED}, no network address
           or browser details are saved with a request. Requests sent on or before {ASKED} may still
-          hold them; these have not yet been removed. A request stays until you ask me to delete it.
+          hold them; these have not yet been removed. A request stays until you ask me to delete it,
+          or until you delete your account with &ldquo;Delete my account&rdquo;, if the request was
+          sent with that account&apos;s email. Each request is also emailed to me, and that copy
+          stays until I delete it; ask me and I will delete both.
         </li>
         <li>
           <strong>Contact messages</strong>: when you use the contact form, your name, your email,
@@ -9488,8 +9523,12 @@ export default function PrivacyPage(): React.ReactElement {
           session token after verification so you stay signed in.
         </li>
         <li>
-          <strong>Technical metadata</strong>, the IP address and user-agent of the device that
-          signed in, kept with that sign-in for fraud prevention.
+          <strong>Sign-ins</strong>: each time you enter a code, at any entry, I keep when that
+          sign-in started and when it runs out, so that you stay signed in. From {ENTERED}, no
+          network address or browser details are kept with a new sign-in. Sign-ins made on or before{" "}
+          {ENTERED} may still hold them; these have not yet been removed. Guest and executive entry
+          make an account too: to delete it with its sign-ins, open <code>/recruiter</code>, sign in
+          with the same email and use &ldquo;Delete my account&rdquo;.
         </li>
         <li>
           <p>
@@ -9522,8 +9561,8 @@ export default function PrivacyPage(): React.ReactElement {
           access you ask for.
         </li>
         <li>
-          <strong>Legitimate interest</strong> (Art. 6(1)(f)), fraud prevention, answering the
-          messages you send me, and anonymous cookieless performance monitoring (Vercel Speed
+          <strong>Legitimate interest</strong> (Art. 6(1)(f)), stopping abuse of the site, answering
+          the messages you send me, and anonymous cookieless performance monitoring (Vercel Speed
           Insights).
         </li>
         <li>
@@ -9552,9 +9591,10 @@ export default function PrivacyPage(): React.ReactElement {
       <h2>Retention</h2>
       <p>
         An account is kept until you delete it or ask me to delete it. Its sign-ins and the consent
-        records linked to it go with it. Consent records that are not linked to an account are kept
-        with no end date. None of these is deleted by age. A sign-in that has run out may be removed
-        if its browser comes back with it.
+        records linked to it go with it. When you delete it with &ldquo;Delete my account&rdquo;, so
+        do the access requests sent with its email. Consent records that are not linked to an
+        account are kept with no end date. None of these is deleted by age. A sign-in that has run
+        out may be removed if its browser comes back with it.
       </p>
 
       <h2>Your rights</h2>
@@ -9562,18 +9602,26 @@ export default function PrivacyPage(): React.ReactElement {
       <ul>
         <li>
           <strong>Access</strong>, export your account data as JSON via <code>/recruiter</code> →
-          &ldquo;Export my data&rdquo;. That file does not hold everything: access requests, contact
-          messages and a launch update sign-up are not in it, and older records may hold details it
-          leaves out. Email me and I will send you the rest.
+          &ldquo;Export my data&rdquo;. The file includes the access requests sent with your
+          account&apos;s email. It does not hold everything: contact messages, a launch update
+          sign-up, the emails I received about your requests and requests sent under another address
+          are not in it. Email me and I will send you those. Cookie answers you gave while signed
+          out are not in the file either, because they are not linked to an account. For each
+          sign-in the file gives when it started and, where an older one still holds them, the
+          network address and browser details. It does not give when it was renewed or runs out.
         </li>
         <li>
           <strong>Rectification</strong>, update your name, company, role, and URL by going through
           sign-up again with the same email.
         </li>
         <li>
-          <strong>Erasure</strong>, delete your account and the profile data with it via{" "}
-          <code>/recruiter</code> → &ldquo;Delete my account&rdquo;. Access requests, contact
-          messages and a launch update sign-up do not go with it: email me and I will delete them.
+          <strong>Erasure</strong>, delete your account via <code>/recruiter</code> → &ldquo;Delete
+          my account&rdquo;. Your profile data and the access requests sent with your account&apos;s
+          email are deleted with it. Contact messages, a launch update sign-up, the emails I
+          received about your requests and requests sent under another address do not go with it:
+          email me and I will delete them. For a request sent under another address, you can also
+          sign in with that address and delete its account. Cookie answers you gave while signed out
+          are not deleted with your account either, because they are not linked to it.
         </li>
         <li>
           <strong>Withdraw consent</strong>, reopen the cookie banner at any time from the footer.
@@ -9590,9 +9638,10 @@ export default function PrivacyPage(): React.ReactElement {
 
       <h2>International transfers</h2>
       <p>
-        My database is kept by Neon. The site&apos;s own code runs on Vercel in Washington, D.C.,
-        United States, and traffic may pass through Vercel&apos;s network in other places. Standard
-        contractual clauses (or the equivalent transfer mechanism) are in place with each processor.
+        My database is kept by Neon. The part of the site that saves data runs on Vercel in
+        Washington, D.C., United States, and traffic may pass through Vercel&apos;s network in other
+        places. Standard contractual clauses (or the equivalent transfer mechanism) are in place
+        with each processor.
       </p>
 
       <h2>Changes to this policy</h2>

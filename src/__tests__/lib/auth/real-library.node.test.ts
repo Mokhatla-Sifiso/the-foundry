@@ -58,6 +58,7 @@ stand("next/headers", {
 });
 let noted = [];
 let origin = "";
+let browser = {};
 const page = require("next/headers");
 const cookies = page.cookies;
 page.cookies = async () => {
@@ -101,6 +102,22 @@ stand(resolve("src/lib/db.ts"), {
       cookie: [...jar].map(([name, value]) => name + "=" + encodeURIComponent(value)).join("; "),
     });
     if (origin) current.set("origin", origin);
+    for (const [name, value] of Object.entries(browser)) current.set(name, value);
+    if (at === "a visitor with") answers.push([200, (browser = JSON.parse(sent))]);
+    if (at === "two days later") {
+      for (const row of store.session) row.expiresAt = new Date(Date.now() + 12 * 86400000);
+      Object.assign(store.session[0], JSON.parse(sent));
+      answers.push([200, null]);
+    }
+    if (at === "what is kept") {
+      const all = JSON.stringify(store);
+      const rows = store.session.map(({ ipAddress, userAgent, expiresAt }) => [
+        ipAddress,
+        userAgent,
+        Math.round((expiresAt - Date.now()) / 86400000),
+      ]);
+      answers.push([200, [rows, Object.values(browser).filter((value) => all.includes(value))]]);
+    }
     if (at === "the cookies of the last step") answers.push([200, noted]);
     if (at === "the codes run out") {
       for (const row of store.verification) row.expiresAt = new Date(0);
@@ -122,7 +139,7 @@ stand(resolve("src/lib/db.ts"), {
         body: text,
         headers: origin ? { origin, host: "localhost:3000" } : {},
       });
-      const answer = await (POST ? POST(request) : (GET ?? DELETE)());
+      const answer = await (POST ?? GET ?? DELETE)(request);
       answers.push([answer.status, await answer.json()]);
     } else {
       const { auth } = require(resolve("src/lib/auth/server.ts"));
@@ -341,6 +358,55 @@ describe("the sign-in library as the site calls it, in one visit and in this ord
       status: 86,
       signal: null,
     });
+  });
+});
+
+const FROM = { "x-forwarded-for": "203.0.113.9", "user-agent": "a made-up browser" };
+const OLDER = { ipAddress: "198.51.100.7", userAgent: "an older browser" };
+const KEPT: Row[] = [
+  ["a browser of its own", "a visitor with", text(FROM), 200, FROM],
+  ...tries("/api/recruiter/signup", 0, 200, account(ADA)),
+  ["the first sign-in", KEEP, "first", 200, null],
+  ...tries("/api/recruiter/signin", 0, 200, account(ADA)),
+  ...tries("/api/executive", 0, 200, SENT),
+  ...tries("/api/guest", 0, 200, SENT),
+  ["four sign-ins", "what is kept", "", 200, [Array(4).fill([null, null, 14]), []]],
+  ["the first one an older one", "two days later", text(OLDER), 200, null],
+  ["the last sign-in, renewed", "/api/recruiter/session", "", 200, account(ADA)],
+  ["the first one again", TAKE, "first", 200, null],
+  ["the first sign-in, renewed", "/api/recruiter/session", "", 200, account(ADA)],
+  [
+    "the four sign-ins, two of them renewed",
+    "what is kept",
+    "",
+    200,
+    [
+      [
+        [...Object.values(OLDER), 14],
+        [null, null, 12],
+        [null, null, 12],
+        [null, null, 14],
+      ],
+      [],
+    ],
+  ],
+];
+
+describe("what a sign-in keeps of the visitor's address and browser", () => {
+  let answers: unknown[] = [];
+
+  beforeAll(() => {
+    const { status, stdout } = visit(
+      VISIT,
+      KEPT.map(([, at, sent]) => [at, sent]),
+    );
+    if (status === 0) answers = JSON.parse(stdout.trim().split("\n").pop() ?? "[]");
+  }, 2 * LIMIT_MS);
+
+  it.each(
+    KEPT.map(([name, at, , ...answer], index) => ({ title: `${name} at ${at}`, index, answer })),
+  )("$title", ({ index, answer }) => {
+    expect(answers[index]).toEqual(answer);
   });
 });
 

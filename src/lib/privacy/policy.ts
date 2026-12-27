@@ -1,4 +1,4 @@
-export const PRIVACY_POLICY_VERSION = "2026-12-27.v7";
+export const PRIVACY_POLICY_VERSION = "2026-12-27.v10";
 export const COOKIE_POLICY_VERSION = "2026-11-11.v5";
 export const TERMS_VERSION = "2026-06-23.v1";
 export const DATA_CONTROLLER = {

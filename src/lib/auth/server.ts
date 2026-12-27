@@ -21,6 +21,11 @@ export const auth = betterAuth({
     updateAge: 60 * 60 * 24,
     cookieCache: { enabled: false },
   },
+  databaseHooks: {
+    session: {
+      create: { before: async () => ({ data: { ipAddress: null, userAgent: null } }) },
+    },
+  },
   plugins: [
     emailOTP({
       otpLength: 6,

@@ -3,6 +3,7 @@ import { LegalLayout } from "@/components/legal/LegalLayout";
 import { DATA_CONTROLLER, PRIVACY_POLICY_VERSION } from "@/lib/privacy/policy";
 const SINCE = "27 December 2026";
 const ASKED = "27 December 2026";
+const ENTERED = "27 December 2026";
 const UPDATED = "27 December 2026";
 export const metadata: Metadata = {
   title: "Privacy Policy",
@@ -21,20 +22,25 @@ export default function PrivacyPage(): React.ReactElement {
       <h2>What I collect, and why</h2>
       <p>
         Most of what I collect powers the recruiter verification flow on <code>/recruiter</code>.
-        With your consent, I also collect anonymous usage analytics across the whole site, plus
-        cookieless, anonymous page-load performance metrics that need no consent.
+        With your consent, I also collect usage analytics on this site, plus cookieless, anonymous
+        page-load performance metrics that need no consent.
       </p>
       <ul>
         <li>
-          <strong>Account details</strong>, your full name, work email, company, role you&apos;re
-          hiring for, and a company website / LinkedIn URL. You give this when you request access.
+          <strong>Account details</strong>: when you enter the emailed code at guest, executive or
+          recruiter entry, the site makes an account with your email address, if you have none yet,
+          also if you go no further. It holds your name and email; recruiter sign-up adds your
+          company, the role you&apos;re hiring for and a company website / LinkedIn URL.
         </li>
         <li>
           <strong>Access requests</strong>: when you ask for access through guest or executive
           entry, I keep your name, your email, what you asked for, your message, when you sent it,
           and what I decided and when. I use these to answer you. From {ASKED}, no network address
           or browser details are saved with a request. Requests sent on or before {ASKED} may still
-          hold them; these have not yet been removed. A request stays until you ask me to delete it.
+          hold them; these have not yet been removed. A request stays until you ask me to delete it,
+          or until you delete your account with &ldquo;Delete my account&rdquo;, if the request was
+          sent with that account&apos;s email. Each request is also emailed to me, and that copy
+          stays until I delete it; ask me and I will delete both.
         </li>
         <li>
           <strong>Contact messages</strong>: when you use the contact form, your name, your email,
@@ -47,8 +53,12 @@ export default function PrivacyPage(): React.ReactElement {
           session token after verification so you stay signed in.
         </li>
         <li>
-          <strong>Technical metadata</strong>, the IP address and user-agent of the device that
-          signed in, kept with that sign-in for fraud prevention.
+          <strong>Sign-ins</strong>: each time you enter a code, at any entry, I keep when that
+          sign-in started and when it runs out, so that you stay signed in. From {ENTERED}, no
+          network address or browser details are kept with a new sign-in. Sign-ins made on or before{" "}
+          {ENTERED} may still hold them; these have not yet been removed. Guest and executive entry
+          make an account too: to delete it with its sign-ins, open <code>/recruiter</code>, sign in
+          with the same email and use &ldquo;Delete my account&rdquo;.
         </li>
         <li>
           <p>
@@ -68,10 +78,11 @@ export default function PrivacyPage(): React.ReactElement {
           </p>
         </li>
         <li>
-          <strong>Usage analytics</strong>, only if you accept analytics cookies: pages viewed,
-          approximate location, device and browser, and a random client ID, collected through Google
-          Analytics so I can see how the site is used. Advertising and cross-site signals are
-          switched off.
+          <strong>Usage analytics</strong>, only if you accept analytics cookies: pages viewed, the
+          address of the page you came from, on this site or another, without anything after a
+          &ldquo;?&rdquo;, approximate location, device and browser, and a random client ID,
+          collected through Google Analytics so I can see how the site is used. Advertising and
+          cross-site signals are switched off.
         </li>
         <li>
           <strong>Performance metrics</strong>: anonymous page-load timings (Core Web Vitals) and
@@ -93,8 +104,8 @@ export default function PrivacyPage(): React.ReactElement {
           access you ask for.
         </li>
         <li>
-          <strong>Legitimate interest</strong> (Art. 6(1)(f)), fraud prevention, answering the
-          messages you send me, and anonymous cookieless performance monitoring (Vercel Speed
+          <strong>Legitimate interest</strong> (Art. 6(1)(f)), stopping abuse of the site, answering
+          the messages you send me, and anonymous cookieless performance monitoring (Vercel Speed
           Insights).
         </li>
         <li>
@@ -125,7 +136,8 @@ export default function PrivacyPage(): React.ReactElement {
         </li>
         <li>
           <strong>Google</strong> (Google Analytics, Google Ireland Ltd / Google LLC), processes
-          anonymous usage analytics when you consent. This data is transferred to the United States.
+          usage analytics, with a random ID for your browser, when you consent. This data is
+          transferred to the United States.
         </li>
       </ul>
       <p>
@@ -163,9 +175,10 @@ export default function PrivacyPage(): React.ReactElement {
       <h2>Retention</h2>
       <p>
         An account is kept until you delete it or ask me to delete it. Its sign-ins and the consent
-        records linked to it go with it. Consent records that are not linked to an account are kept
-        with no end date. None of these is deleted by age. A sign-in that has run out may be removed
-        if its browser comes back with it.
+        records linked to it go with it. When you delete it with &ldquo;Delete my account&rdquo;, so
+        do the access requests sent with its email. Consent records that are not linked to an
+        account are kept with no end date. None of these is deleted by age. A sign-in that has run
+        out may be removed if its browser comes back with it.
       </p>
 
       <h2>Your rights</h2>
@@ -173,18 +186,26 @@ export default function PrivacyPage(): React.ReactElement {
       <ul>
         <li>
           <strong>Access</strong>, export your account data as JSON via <code>/recruiter</code> →
-          &ldquo;Export my data&rdquo;. That file does not hold everything: access requests, contact
-          messages and a launch update sign-up are not in it, and older records may hold details it
-          leaves out. Email me and I will send you the rest.
+          &ldquo;Export my data&rdquo;. The file includes the access requests sent with your
+          account&apos;s email. It does not hold everything: contact messages, a launch update
+          sign-up, the emails I received about your requests and requests sent under another address
+          are not in it. Email me and I will send you those. Cookie answers you gave while signed
+          out are not in the file either, because they are not linked to an account. For each
+          sign-in the file gives when it started and, where an older one still holds them, the
+          network address and browser details. It does not give when it was renewed or runs out.
         </li>
         <li>
           <strong>Rectification</strong>, update your name, company, role, and URL by going through
           sign-up again with the same email.
         </li>
         <li>
-          <strong>Erasure</strong>, delete your account and the profile data with it via{" "}
-          <code>/recruiter</code> → &ldquo;Delete my account&rdquo;. Access requests, contact
-          messages and a launch update sign-up do not go with it: email me and I will delete them.
+          <strong>Erasure</strong>, delete your account via <code>/recruiter</code> → &ldquo;Delete
+          my account&rdquo;. Your profile data and the access requests sent with your account&apos;s
+          email are deleted with it. Contact messages, a launch update sign-up, the emails I
+          received about your requests and requests sent under another address do not go with it:
+          email me and I will delete them. For a request sent under another address, you can also
+          sign in with that address and delete its account. Cookie answers you gave while signed out
+          are not deleted with your account either, because they are not linked to it.
         </li>
         <li>
           <strong>Withdraw consent</strong>, reopen the cookie banner at any time from the footer.
@@ -201,12 +222,12 @@ export default function PrivacyPage(): React.ReactElement {
 
       <h2>International transfers</h2>
       <p>
-        My database is kept by Neon. The site&apos;s own code runs on Vercel in Washington, D.C.,
-        United States, and traffic may pass through Vercel&apos;s network in other places. Standard
-        contractual clauses (or the equivalent transfer mechanism) are in place with each processor.
-        If you consent to analytics, Google Analytics transfers usage data to the United States
-        under Google&apos;s Standard Contractual Clauses and its EU&ndash;US Data Privacy Framework
-        certification.
+        My database is kept by Neon. The part of the site that saves data runs on Vercel in
+        Washington, D.C., United States, and traffic may pass through Vercel&apos;s network in other
+        places. Standard contractual clauses (or the equivalent transfer mechanism) are in place
+        with each processor. If you consent to analytics, Google Analytics transfers usage data to
+        the United States under Google&apos;s Standard Contractual Clauses and its EU&ndash;US Data
+        Privacy Framework certification.
       </p>
 
       <h2>Changes to this policy</h2>

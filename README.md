@@ -182,6 +182,9 @@ blank to keep it off.
 3. GA now loads **only** for visitors who accept the "Analytics" cookie
    category. Withdrawing consent disables it and clears its cookies. Read the
    numbers in the GA dashboard (Reports → Realtime / Engagement → Pages).
+4. GA and Speed Insights are given a page's origin and path, so `utm_` marks in a
+   link do not show up there. GA counts a visit that begins on one of the two
+   launch update pages from the next page that is loaded whole.
 
 To verify: set the ID, open the site and click **Accept all**. A `_ga` cookie
 appears and the visit shows up in GA Realtime within a few seconds.

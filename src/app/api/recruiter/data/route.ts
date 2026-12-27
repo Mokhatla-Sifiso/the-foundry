@@ -14,7 +14,14 @@ export async function GET(): Promise<Response> {
         recruiterProfile: true,
         sessions: { select: { id: true, ipAddress: true, userAgent: true, createdAt: true } },
         consentLogs: {
-          select: { action: true, payload: true, policyVer: true, createdAt: true },
+          select: {
+            action: true,
+            payload: true,
+            policyVer: true,
+            ipAddress: true,
+            userAgent: true,
+            createdAt: true,
+          },
           orderBy: { createdAt: "asc" },
         },
       },
@@ -22,6 +29,11 @@ export async function GET(): Promise<Response> {
     if (!user) {
       return NextResponse.json({ message: "Account not found." }, { status: 404 });
     }
+    const accessRequests = await db.accessRequest.findMany({
+      where: { email: ctx.email },
+      omit: { reviewToken: true },
+      orderBy: { createdAt: "asc" },
+    });
     const snapshot = {
       exportedAt: new Date().toISOString(),
       policyVersions: {
@@ -45,6 +57,7 @@ export async function GET(): Promise<Response> {
       },
       profile: user.recruiterProfile,
       sessions: user.sessions,
+      accessRequests,
     };
     return new NextResponse(JSON.stringify(snapshot, null, 2), {
       status: 200,
