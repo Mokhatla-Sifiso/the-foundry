@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
+import { useEffect } from "react";
 import { StatusPage } from "@/components/upgrades/StatusPage";
 import { confirmView, unsubscribeView } from "@/lib/updates/pages";
 
@@ -43,5 +44,78 @@ describe("StatusPage", () => {
   it("hides the tape from assistive technology", () => {
     const { container } = render(<StatusPage view={confirmView({})} />);
     expect(container.querySelector(".ug-tapes")).toHaveAttribute("aria-hidden", "true");
+  });
+});
+
+describe("StatusPage and the address it is opened with", () => {
+  const given = jest.fn();
+  const own = window.history.replaceState;
+  const go = (address: string): void => own.call(window.history, null, "", address);
+  function Around({ children }: React.PropsWithChildren): React.ReactNode {
+    useEffect(() => {
+      window.history.replaceState = (state, unused, address) => {
+        given(address);
+        own.call(window.history, state, unused, address);
+      };
+    }, []);
+    return children;
+  }
+  const show = (address: string, view: typeof confirmView): (() => void) => {
+    go(address);
+    const asked = Object.fromEntries(new URLSearchParams(window.location.search));
+    return render(
+      <Around>
+        <StatusPage view={view(asked)} />
+      </Around>,
+    ).unmount;
+  };
+  const wait = (): void => act(() => void jest.advanceTimersByTime(1000));
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    given.mockClear();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    window.history.replaceState = own;
+    go("/");
+  });
+
+  describe.each([
+    { path: "/updates/confirm", view: confirmView },
+    { path: "/updates/unsubscribe", view: unsubscribeView },
+  ])("$path", ({ path, view }) => {
+    it.each([
+      `?token=${TOKEN}`,
+      `?token=${TOKEN}&status=error`,
+      `?status=limited&token=${TOKEN}`,
+      "?token=short",
+      "?token=",
+    ])("keeps its path alone, %s", (query) => {
+      show(`${path}${query}`, view);
+      wait();
+      expect(window.location.href).toBe(`http://localhost${path}`);
+      expect(given.mock.calls).toEqual([[path]]);
+      const held = document.querySelector<HTMLInputElement>('form input[name="token"]');
+      expect(held?.value).toBe(query.includes(TOKEN) ? TOKEN : undefined);
+    });
+
+    it.each(["", "?status=confirmed", "?status=removed", "?status=invalid", "?status=error"])(
+      "keeps its address as it is, %s",
+      (query) => {
+        show(`${path}${query}`, view);
+        wait();
+        expect(window.location.href).toBe(`http://localhost${path}${query}`);
+        expect(given).not.toHaveBeenCalled();
+      },
+    );
+
+    it("changes no address once the visitor has gone on", () => {
+      const leave = show(`${path}?token=${TOKEN}`, view);
+      leave();
+      go("/legal/terms?token=other");
+      wait();
+      expect(given).not.toHaveBeenCalled();
+    });
   });
 });
