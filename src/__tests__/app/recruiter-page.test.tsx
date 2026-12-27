@@ -97,4 +97,25 @@ describe("RecruiterPage sign-in", () => {
     await user.click(screen.getByText("Request access", { selector: "button" }));
     expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("Request access");
   });
+  it("keeps the code screen of sign-up as it was, on sending and on Resend", async () => {
+    const user = userEvent.setup();
+    jest.clearAllMocks();
+    mockSession(null);
+    render(<RecruiterPage />);
+    await user.click(await screen.findByRole("button", { name: /Request access/i }));
+    await user.type(screen.getByLabelText(/Full name/i), "Jo P");
+    await user.type(screen.getByLabelText(/Work email/i), "j@a.co");
+    await user.type(screen.getByLabelText(/^Company$/i), "Acme");
+    await user.type(screen.getByLabelText(/Hiring for/i), "Lead");
+    await user.type(screen.getByLabelText(/LinkedIn/i), "ac.me");
+    await user.click(screen.getByLabelText(/Recruiter Terms/i));
+    await user.click(screen.getByLabelText(/Privacy Policy/i));
+    await user.click(screen.getByRole("button", { name: /Send verification code/i }));
+    expect(await screen.findByText(/Enter the 6-digit code sent to/)).toHaveTextContent("j@a.co");
+    expect(screen.queryByText("Use a different email")).toBeNull();
+    await user.click(screen.getByText("Resend"));
+    const told = [["Code sent to j@a.co"], ["New code sent."]];
+    await waitFor(() => expect(jest.mocked(toast.success).mock.calls).toEqual(told));
+    expect(toast).not.toHaveBeenCalled();
+  });
 });
