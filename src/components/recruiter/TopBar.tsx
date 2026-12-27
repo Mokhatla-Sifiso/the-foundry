@@ -13,7 +13,7 @@ export function TopBar(): React.ReactElement {
           <ThemeToggle />
           <Link href="/" className="backlink">
             <IconBack />
-            Back to site
+            <span className="backlink-words">Back to site</span>
           </Link>
         </div>
       </div>

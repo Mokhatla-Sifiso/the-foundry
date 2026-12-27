@@ -3116,8 +3116,12 @@ export function LegalLayout({
 }
 
 .legal-body a {
-  color: var(--candy, #2563eb);
+  color: #286b8e;
   text-decoration: underline;
+}
+
+[data-theme="dark"] .legal-body a {
+  color: var(--candy);
 }
 
 .legal-body strong {
@@ -4204,9 +4208,13 @@ html[data-theme="dark"] .consent {
 }
 
 .consent-copy a {
-  color: var(--candy, #2563eb);
+  color: #2a6f93;
   text-decoration: underline;
   font-weight: 600;
+}
+
+[data-theme="dark"] .consent-copy a {
+  color: var(--candy);
 }
 
 .consent-actions {
@@ -5278,7 +5286,7 @@ export function TopBar(): React.ReactElement {
           </button>
           <Link href="/" className="backlink">
             <IconBack />
-            Back to site
+            <span className="backlink-words">Back to site</span>
           </Link>
         </div>
       </div>
@@ -10143,7 +10151,7 @@ html[data-theme="light"] {
   --btn: #07090a;
   --btn-fg: #eef5f8;
   --ok: #1f8a5b;
-  --warn: #b5742a;
+  --warn: #96601f;
   --glass: rgba(255, 255, 255, 0.6);
   --glass-line: rgba(255, 255, 255, 0.8);
   --shadow: 0 40px 90px -50px rgba(20, 50, 65, 0.5);
@@ -10257,6 +10265,25 @@ input {
 }
 .backlink:hover {
   transform: translateY(-1px);
+}
+.backlink svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+@media (width < 360px) {
+  .backlink {
+    justify-content: center;
+    width: 44px;
+    padding: 0;
+  }
+  .backlink-words {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 
 .stage {
@@ -10640,7 +10667,7 @@ html[data-theme="light"] .note .b {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  align-self: start;
+  justify-self: start;
   margin-top: 8px;
   font-size: 11.5px;
   font-weight: 600;
@@ -10650,6 +10677,19 @@ html[data-theme="light"] .note .b {
   background: color-mix(in oklab, var(--ok) 14%, transparent);
   padding: 6px 12px;
   border-radius: 30px;
+}
+html[data-theme="light"] .who .badge {
+  color: #186a46;
+}
+.who .badge svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+@media (width < 360px) {
+  .who .badge {
+    padding: 6px 10px;
+  }
 }
 .dl {
   display: flex;
@@ -10750,7 +10790,7 @@ html[data-theme="light"] .note .b {
   flex-shrink: 0;
 }
 .consent-check a {
-  color: var(--candy);
+  color: var(--link);
   font-weight: 600;
   text-decoration: underline;
 }
@@ -10764,6 +10804,12 @@ html[data-theme="light"] .note .b {
   margin-top: 18px;
   border-top: 1px solid var(--border, rgba(10, 10, 10, 0.08));
   padding-top: 16px;
+}
+html[data-theme="light"] .privacy-tools {
+  --muted: #5d6b72;
+}
+html[data-theme="dark"] .privacy-tools {
+  --muted: #8496a0;
 }
 .privacy-tools summary {
   font-size: 13px;
