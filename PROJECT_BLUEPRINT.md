@@ -4137,13 +4137,13 @@ export function CookiePreferences(): React.ReactElement {
   padding: 0 16px;
   border: 0;
   background: none;
-  color: var(--fg-2);
+  color: var(--fg);
   font: 600 13px / 1.4 var(--font-onest, ui-sans-serif, system-ui, sans-serif);
   cursor: pointer;
 }
 
 .cookie-preferences:hover {
-  color: var(--fg);
+  text-decoration: underline;
 }
 
 .cookie-preferences:focus-visible {
