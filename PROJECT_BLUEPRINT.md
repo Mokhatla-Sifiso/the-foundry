@@ -6626,9 +6626,13 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth/server";
 import { db } from "@/lib/db";
 import { isWhitelisted } from "@/lib/auth/admin";
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export async function POST(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const payload = await request.json().catch(() => null);
     const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
     if (!EMAIL_RE.test(email)) {
@@ -6666,10 +6670,14 @@ import { auth } from "@/lib/auth/server";
 import { isWhitelisted } from "@/lib/auth/admin";
 import { db } from "@/lib/db";
 import { fetchAccount } from "@/lib/auth/profile";
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const OTP_RE = /^\d{6}$/;
 export async function POST(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const payload = await request.json().catch(() => null);
     const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
     const otp = typeof payload?.otp === "string" ? payload.otp.trim() : "";
@@ -6722,8 +6730,12 @@ export async function POST(request: Request): Promise<Response> {
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth/server";
-export async function POST(): Promise<Response> {
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
+export async function POST(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const hdrs = await headers();
     await auth.api.signOut({ headers: hdrs });
     return NextResponse.json({ ok: true });
@@ -6742,8 +6754,12 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth/server";
 import { isWhitelisted } from "@/lib/auth/admin";
 import { validateSignup } from "@/lib/auth/validation";
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
 export async function POST(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const payload = await request.json().catch(() => null);
     const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
     const adminGate = email ? await isWhitelisted(email) : false;
@@ -6780,9 +6796,13 @@ import { fetchAccount } from "@/lib/auth/profile";
 import { validateSignup } from "@/lib/auth/validation";
 import { logConsent } from "@/lib/privacy/log";
 import { PRIVACY_POLICY_VERSION, TERMS_VERSION } from "@/lib/privacy/policy";
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
 const OTP_RE = /^\d{6}$/;
 export async function POST(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const payload = await request.json().catch(() => null);
     const otp = typeof payload?.otp === "string" ? payload.otp.trim() : "";
     if (!OTP_RE.test(otp)) {
