@@ -3,6 +3,7 @@ import { getSessionContext } from "@/lib/auth/admin";
 import type { ConsentChoices } from "@/lib/privacy/consent";
 import { logConsent } from "@/lib/privacy/log";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
 
 const ACTIONS = ["grant", "withdraw", "update"] as const;
 const MAX_CHARACTERS = 1000;
@@ -40,6 +41,7 @@ function readChoices(value: unknown): ConsentChoices | null {
 
 export async function POST(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) return refuse(NOT_FROM_THIS_SITE, 403);
     if (!(await rateLimit("privacy-consent", `ip:${clientIp(request.headers)}`))) {
       return refuse("Too many requests. Please wait a few minutes.", 429);
     }

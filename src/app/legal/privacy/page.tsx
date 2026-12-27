@@ -1,17 +1,14 @@
 import type { Metadata } from "next";
 import { LegalLayout } from "@/components/legal/LegalLayout";
-import { DATA_CONTROLLER, DATA_RETENTION_DAYS, PRIVACY_POLICY_VERSION } from "@/lib/privacy/policy";
+import { DATA_CONTROLLER, PRIVACY_POLICY_VERSION } from "@/lib/privacy/policy";
+const SINCE = "27 December 2026";
 export const metadata: Metadata = {
   title: "Privacy Policy",
   description: "How Mzwakhe Mokhatla handles personal data on this site.",
 };
 export default function PrivacyPage(): React.ReactElement {
   return (
-    <LegalLayout
-      title="Privacy Policy"
-      version={PRIVACY_POLICY_VERSION}
-      updatedAt="26 December 2026"
-    >
+    <LegalLayout title="Privacy Policy" version={PRIVACY_POLICY_VERSION} updatedAt={SINCE}>
       <h2>Who I am</h2>
       <p>
         This site is operated personally by <strong>{DATA_CONTROLLER.name}</strong>, based in{" "}
@@ -35,12 +32,25 @@ export default function PrivacyPage(): React.ReactElement {
           session token after verification so you stay signed in.
         </li>
         <li>
-          <strong>Technical metadata</strong>, IP address and user-agent of the device that signed
-          in, captured for fraud prevention and audit logs.
+          <strong>Technical metadata</strong>, the IP address and user-agent of the device that
+          signed in, kept with that sign-in for fraud prevention.
         </li>
         <li>
-          <strong>Consent records</strong>, your cookie choices and policy acceptance, so I can
-          prove consent was given (GDPR Article 7).
+          <p>
+            <strong>Consent records</strong>: when you answer the cookie banner, or accept the Terms
+            and this policy, I keep what you chose or accepted, what kind of answer it was, the
+            policy version, the time, your account if you were signed in and, for an acceptance made
+            through guest or executive entry, which of those two you used. From {SINCE}, a new
+            record holds no network address and no browser details. I keep these as a record of
+            consent (GDPR Article 7). A record made while you are signed out does not say who made
+            it. Saving a banner answer also counts attempts by network address for a short time, to
+            stop abuse; that count is not part of the record.
+          </p>
+          <p>
+            Records saved on or before {SINCE} may still hold your network address, your browser
+            details and, if you were signed out, a code made from the two. These have not yet been
+            removed.
+          </p>
         </li>
         <li>
           <strong>Usage analytics</strong>, only if you accept analytics cookies: pages viewed,
@@ -67,8 +77,8 @@ export default function PrivacyPage(): React.ReactElement {
           take a step toward a hiring conversation.
         </li>
         <li>
-          <strong>Legitimate interest</strong> (Art. 6(1)(f)), fraud prevention, audit logs of who
-          accessed the CV, and anonymous cookieless performance monitoring (Vercel Speed Insights).
+          <strong>Legitimate interest</strong> (Art. 6(1)(f)), fraud prevention, and anonymous
+          cookieless performance monitoring (Vercel Speed Insights).
         </li>
         <li>
           <strong>Consent</strong> (Art. 6(1)(a)), non-essential cookies, Google Analytics, and the
@@ -135,10 +145,9 @@ export default function PrivacyPage(): React.ReactElement {
 
       <h2>Retention</h2>
       <p>
-        Recruiter accounts are kept for {DATA_RETENTION_DAYS} days from your last sign-in and are
-        then either deleted or anonymised, unless you ask me to delete them sooner. Audit logs
-        (sign-ins, consent events) are kept for 24 months for security and legal reasons, then
-        deleted.
+        An account is kept until you delete it or ask me to delete it. Its sign-ins and the consent
+        records linked to it go with it. Consent records that are not linked to an account are kept
+        with no end date. None of these is deleted by age.
       </p>
 
       <h2>Your rights</h2>
@@ -180,8 +189,8 @@ export default function PrivacyPage(): React.ReactElement {
 
       <h2>Changes to this policy</h2>
       <p>
-        When this policy changes materially, the version string at the top of the page is bumped and
-        you will be asked to re-confirm consent on your next visit.
+        When this policy changes materially, the version at the top of the page changes. A new
+        version of this policy does not by itself bring back the cookie banner.
       </p>
     </LegalLayout>
   );

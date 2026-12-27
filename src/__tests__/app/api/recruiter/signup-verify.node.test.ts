@@ -5,13 +5,15 @@ import { db } from "@/lib/db";
 import { logConsent } from "@/lib/privacy/log";
 import { PRIVACY_POLICY_VERSION, TERMS_VERSION } from "@/lib/privacy/policy";
 
-jest.mock("next/headers", () => ({ headers: jest.fn(async () => new Headers()) }));
+jest.mock("next/headers", () => ({
+  headers: jest.fn(async () => new Headers({ "x-real-ip": "203.0.113.5", "user-agent": "jest" })),
+}));
 jest.mock("@/lib/auth/server", () => ({ auth: { api: { signInEmailOTP: jest.fn() } } }));
 jest.mock("@/lib/auth/admin", () => ({ isWhitelisted: jest.fn(async () => false) }));
 jest.mock("@/lib/auth/profile", () => ({ fetchAccount: jest.fn() }));
 jest.mock("@/lib/rate-limit", () => ({
   rateLimit: jest.fn(async () => true),
-  clientIp: jest.fn(),
+  clientIp: jest.fn(() => "203.0.113.5"),
 }));
 jest.mock("@/lib/privacy/log", () => ({ logConsent: jest.fn() }));
 jest.mock("@/lib/db", () => ({
