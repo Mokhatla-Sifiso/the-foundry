@@ -468,7 +468,7 @@ The most substantial subsystem: a passwordless, email-OTP recruiter access flow 
 - `database: prismaAdapter(db, { provider: "postgresql" })`.
 - `emailAndPassword: { enabled: false }` (OTP only).
 - `user.additionalFields.name` is `{ type:"string", required:false, input:false }`. **required:false + input:false is deliberate**: making `name` required broke OTP sign-in (the schema default is `""`, filled later from the signup form/whitelist).
-- `session`: `expiresIn: 14 days`, `updateAge: 1 day`, `cookieCache: { enabled:true, maxAge: 5 min }`.
+- `session`: `expiresIn: 14 days`, `updateAge: 1 day`, `cookieCache: { enabled:false }`.
 - `plugins`: `emailOTP({ otpLength:6, expiresIn: 5 min, allowedAttempts:5, overrideDefaultEmailVerification:true, sendVerificationOTP → sendOtpEmail(email, otp) })`, then `nextCookies()`.
 - The catch-all route `app/api/auth/[...all]/route.ts` answers 404 to GET and POST and imports nothing: no page uses the library's own addresses, and the site calls the library inside the server.
 - **Client** (`lib/auth/client.ts`): `createAuthClient({ baseURL: NEXT_PUBLIC_AUTH_URL ?? "/", plugins:[emailOTPClient()] })`; re-exports `useSession`, `signOut`.
@@ -541,7 +541,7 @@ Enterprise-grade consent + data-subject rights, tuned for GDPR / CCPA / POPIA.
 
 **Policy versions (`lib/privacy/policy.ts`)**: `PRIVACY_POLICY_VERSION = COOKIE_POLICY_VERSION = TERMS_VERSION = "2026-06-23.v1"`; `DATA_CONTROLLER = { name:"Mzwakhe Mokhatla", email, location:"South Africa" }`; `DATA_RETENTION_DAYS = 365`.
 
-**Cookie inventory (`lib/privacy/cookies.ts`)**: `CookieCategory = "necessary" | "functional" | "analytics"`. `COOKIE_INVENTORY` documents each real cookie/storage item: `better-auth.session_token` (necessary, 14d), `better-auth.session_data` (necessary, 5min), `consent` (necessary, 12mo), `studio-theme` (functional, localStorage). `CATEGORY_META` gives label/description/`alwaysOn` per category (necessary alwaysOn); `CATEGORY_ORDER`; `inventoryByCategory()`.
+**Cookie inventory (`lib/privacy/cookies.ts`)**: `CookieCategory = "necessary" | "functional" | "analytics"`. `COOKIE_INVENTORY` documents each real cookie/storage item: `better-auth.session_token` (necessary, 14d), `consent` (necessary, 12mo), `studio-theme` (functional, localStorage). `CATEGORY_META` gives label/description/`alwaysOn` per category (necessary alwaysOn); `CATEGORY_ORDER`; `inventoryByCategory()`.
 
 **Consent record (`lib/privacy/consent.ts`)**: the `consent` cookie stores `{ v, ts, choices:{necessary:true, functional, analytics} }`, URI-encoded JSON, `Max-Age = 1 year`. `parseConsent` returns `null` if the version doesn't match the current policy (so a policy bump re-prompts everyone). `serializeConsent` stamps the current version + `Date.now()`. `DEFAULT_REJECTED` (only necessary) / `ACCEPT_ALL`. `isGranted(record, category)`: necessary always true.
 
@@ -604,9 +604,11 @@ On every push to `main` and on every pull request, whatever its target, three jo
 
 The secret scan reads the text files of each change, in its commits and only those: a pull request from its base to its head, a push to `main` from the commit before it to the new one. It prints how many commits it reads and fails on none, on a finding, and on a scan that does not finish. It fetches gitleaks 8.30.1 on the runner and checks it against a fixed checksum before unpacking. It runs with the scanner's built-in rules only: a `.gitleaks.toml`, a `.gitleaksignore` or a `.gitattributes` anywhere in the repository, or the variables `GITLEAKS_CONFIG` and `GITLEAKS_CONFIG_TOML`, fail the job, because each could hide a line from the scan. Before it reads the change, each run proves on a throwaway repository that the scanner, with those rules, catches a made-up key in the form of a GitHub token: in the last commit, in an earlier commit taken out again, typed in while making a merge commit, and in that repository's whole history, while the same history without the key passes. The made-up key is joined from two halves while the job runs, so no file holds it whole. For a finding, the log names the rule, file, line and commit, and leaves out the value found in the file; a key placed in the name of a file would show. Not read for secrets: the paths the built-in list skips (among them `package-lock.json`, `node_modules`, pictures, fonts, PDF and office files), any other file git treats as binary, commit messages and the text of pull requests. The history of the project as a whole is not scanned by this job.
 
-On pull requests a `pull-request-shape` job also runs `.github/scripts/pull-request-shape.mjs`. It fails a title that is not `type(scope): what changed` with a conventional type (the scope and a `!` are optional), and a change of more than 400 added and removed lines. Only the `package-lock.json` in the top folder is left out of the count, and the log names it with its number of lines; one in any other folder is counted like every other file. A picture, font or other binary file counts nothing and is named in the log. It does not read the description, commit messages or branch name. The title reaches the script only through the `PR_TITLE` environment variable. Because `edited` is a trigger, any edit of a title or description starts all the jobs again and cancels the run in progress. Nothing on GitHub blocks a merge when a job fails.
+On pull requests a `pull-request-shape` job also runs `.github/scripts/pull-request-shape.mjs`. It fails a title that is not `type(scope): what changed` with a conventional type (the scope and a `!` are optional), and a change of more than 400 added and removed lines. Only the `package-lock.json` in the top folder is left out of the count, and the log names it with its number of lines; one in any other folder is counted like every other file. A picture, font or other binary file counts nothing and is named in the log. It does not read the description, commit messages or branch name. The title reaches the script only through the `PR_TITLE` environment variable. Because `edited` is a trigger, any edit of a title or description starts all the jobs again and cancels the run in progress. A rule on `main` blocks a merge until the four jobs have passed on a branch that is up to date.
 
 A `production-audit` job ("Dependency audit") runs `.github/scripts/production-audit.mjs` on both events. In a temporary folder it cuts a copy of the lock file down to what `dependencies` brings, installing nothing, and fails if the list differs from `package-lock.json` or lacks a package it needs. It then audits a known vulnerable package, which the answer must rate critical, to show that the service answers, and then the list. A high or critical advisory fails it, and so does an audit it could not ask or read. There is no ignore list. It reads the advisories that `npm audit` knows of, so a passed audit does not mean that no weakness is known. Packages under `devDependencies`, used only to build or test the site, are not covered. A newly published advisory can fail it when nothing has changed.
+
+Two hooks in `.githooks` repeat part of this on the machine once `core.hooksPath` points there (see the readme below). `commit-msg` reads the same title rule as the `pull-request-shape` job, from `.github/scripts/title-rule.mjs`. `pre-push` reads that rule again for every commit no remote holds yet, then runs the type check and the tests on the checked-out commit only, without the variables that `.env.example` names, and only when the pushed commit is that one and the folder matches it.
 
 ---
 
@@ -1380,8 +1382,9 @@ The Vercel project is connected to this repository.
 
 `.github/workflows/ci.yml` runs on every pull request and on every push to `main`, with the Node.js
 version named in `.nvmrc`. The rule of the project is that a pull request is not merged until every
-check has passed on its latest commit. GitHub does not enforce that rule here: a failed check does
-not block the merge, so whoever merges reads the results first. Each check fails when:
+check has passed on its latest commit. A rule on `main` enforces it: a change goes in through a pull
+request, with its four checks passed on a branch that is up to date, and `main` cannot be
+force-pushed or deleted. Each check fails when:
 
 - **Install** (`npm ci`): `package.json` and the lock file do not agree.
 - **Type-check** (`npx tsc --noEmit`): there is a type error.
@@ -1411,10 +1414,34 @@ value found in the file.
 
 GitHub's own secret scanning and push protection are also switched on for this repository.
 
+## Checks on the machine
+
+Two Git hooks in `.githooks` run on the machine, before code leaves it. They are off until they are
+switched on in a copy, with one command:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+The hooks run from the branch that is checked out, whatever that branch holds. Do not check out a
+branch from outside this repository in a copy where they are switched on. Read it on GitHub first.
+
+- **On a commit:** the first line of the message follows the rule for the title of a pull request.
+  A merge keeps the message Git writes.
+- **On a push:** the same rule is read for every commit that no remote holds yet, merges aside.
+  Then `npm run typecheck` and `npm run test` run, on the commit that is checked out. Earlier
+  commits of the push are not type-checked or tested. The push stops if anything fails, if a pushed
+  commit is not the one checked out, if the folder differs from the commit, or if the copy holds
+  `.env.local` or another `.env` file besides `.env.example`, in any letter case.
+
+A file that Git ignores does not count as a difference: a commit that needs one passes here and
+fails in the pipeline. Installed packages are not compared with the commit either. Both hooks can be
+passed by with Git's `--no-verify`. The pipeline runs its checks either way.
+
 ## How a change reaches the live site
 
-There is no separate release step: every merge to `main` is deployed. GitHub does not enforce the
-steps below.
+There is no separate release step: every merge to `main` is deployed. Of the steps below, GitHub
+enforces the pull request and its checks, not the security approval.
 
 1. A change is made on a short-lived branch and opened as a pull request against `main`. By the
    project's rule nothing is pushed to `main` directly.
@@ -2001,7 +2028,7 @@ export const auth = betterAuth({
   session: {
     expiresIn: 60 * 60 * 24 * 14,
     updateAge: 60 * 60 * 24,
-    cookieCache: { enabled: true, maxAge: 60 * 5 },
+    cookieCache: { enabled: false },
   },
   plugins: [
     emailOTP({
@@ -2424,15 +2451,6 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
     purpose:
       "Identifies your authenticated session after sign-in so you don't have to verify your email on every request.",
     duration: "14 days",
-  },
-  {
-    name: "better-auth.session_data",
-    storage: "cookie",
-    category: "necessary",
-    party: "first",
-    purpose:
-      "Short-lived cache of your session so pages can render without an extra database lookup.",
-    duration: "5 minutes",
   },
   {
     name: "consent",
@@ -6626,9 +6644,13 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth/server";
 import { db } from "@/lib/db";
 import { isWhitelisted } from "@/lib/auth/admin";
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export async function POST(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const payload = await request.json().catch(() => null);
     const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
     if (!EMAIL_RE.test(email)) {
@@ -6666,10 +6688,14 @@ import { auth } from "@/lib/auth/server";
 import { isWhitelisted } from "@/lib/auth/admin";
 import { db } from "@/lib/db";
 import { fetchAccount } from "@/lib/auth/profile";
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const OTP_RE = /^\d{6}$/;
 export async function POST(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const payload = await request.json().catch(() => null);
     const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
     const otp = typeof payload?.otp === "string" ? payload.otp.trim() : "";
@@ -6722,8 +6748,12 @@ export async function POST(request: Request): Promise<Response> {
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth/server";
-export async function POST(): Promise<Response> {
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
+export async function POST(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const hdrs = await headers();
     await auth.api.signOut({ headers: hdrs });
     return NextResponse.json({ ok: true });
@@ -6742,8 +6772,12 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth/server";
 import { isWhitelisted } from "@/lib/auth/admin";
 import { validateSignup } from "@/lib/auth/validation";
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
 export async function POST(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const payload = await request.json().catch(() => null);
     const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
     const adminGate = email ? await isWhitelisted(email) : false;
@@ -6780,9 +6814,13 @@ import { fetchAccount } from "@/lib/auth/profile";
 import { validateSignup } from "@/lib/auth/validation";
 import { logConsent } from "@/lib/privacy/log";
 import { PRIVACY_POLICY_VERSION, TERMS_VERSION } from "@/lib/privacy/policy";
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
 const OTP_RE = /^\d{6}$/;
 export async function POST(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const payload = await request.json().catch(() => null);
     const otp = typeof payload?.otp === "string" ? payload.otp.trim() : "";
     if (!OTP_RE.test(otp)) {
@@ -9292,7 +9330,7 @@ export const metadata: Metadata = {
 };
 export default function CookiePage(): React.ReactElement {
   return (
-    <LegalLayout title="Cookie Policy" version={COOKIE_POLICY_VERSION} updatedAt="23 June 2026">
+    <LegalLayout title="Cookie Policy" version={COOKIE_POLICY_VERSION} updatedAt="27 December 2026">
       <h2>About this list</h2>
       <p>
         Every cookie and browser-storage key this site sets is listed below. The list is rendered

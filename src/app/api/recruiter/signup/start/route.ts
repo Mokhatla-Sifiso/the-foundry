@@ -5,6 +5,7 @@ import { isWhitelisted } from "@/lib/auth/admin";
 import { MAX_EMAIL_LENGTH, validateSignup, WRONG_ADDRESS } from "@/lib/auth/validation";
 import { recruiterBypassAllows } from "@/lib/auth/bypass";
 import { rateLimit, clientIp } from "@/lib/rate-limit";
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
 const NOT_SENT = "Could not send your code. Please try again in a few minutes.";
 
 function isRefusedAddress(err: unknown): boolean {
@@ -13,6 +14,9 @@ function isRefusedAddress(err: unknown): boolean {
 
 export async function POST(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const payload = await request.json().catch(() => null);
     const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
     if (email.length > MAX_EMAIL_LENGTH) {

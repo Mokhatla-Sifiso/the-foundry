@@ -18,15 +18,6 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
     duration: "14 days",
   },
   {
-    name: "better-auth.session_data",
-    storage: "cookie",
-    category: "necessary",
-    party: "first",
-    purpose:
-      "Short-lived cache of your session so pages can render without an extra database lookup.",
-    duration: "5 minutes",
-  },
-  {
     name: "consent",
     storage: "cookie",
     category: "necessary",

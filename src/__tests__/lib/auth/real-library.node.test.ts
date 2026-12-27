@@ -43,6 +43,7 @@ const stand = (request, exports) => {
 const store = { user: [], session: [], account: [], verification: [] };
 const profiles = {};
 const jar = new Map();
+const kept = {};
 let current = new Headers();
 let code = "";
 stand("better-auth/adapters/prisma", {
@@ -106,12 +107,22 @@ stand(resolve("src/lib/db.ts"), {
       answers.push([200, null]);
     }
     if (at.startsWith("from ")) answers.push([200, (origin = sent)]);
+    if (at.startsWith("keep ")) kept[sent] = [...jar];
+    if (at.startsWith("take ")) {
+      jar.clear();
+      for (const [name, value] of kept[sent] ?? []) jar.set(name, value);
+    }
+    if (/^(keep|take) /.test(at)) answers.push([200, null]);
     if (/ /.test(at)) continue;
     noted = [];
     if (at.startsWith("/")) {
-      const { GET, POST } = require(resolve("src/app", at.slice(1), "route.ts"));
-      const request = new Request("http://localhost:3000" + at, { method: "POST", body: text });
-      const answer = await (POST ? POST(request) : GET());
+      const { GET, POST, DELETE } = require(resolve("src/app", at.slice(1), "route.ts"));
+      const request = new Request("http://localhost:3000" + at, {
+        method: "POST",
+        body: text,
+        headers: origin ? { origin, host: "localhost:3000" } : {},
+      });
+      const answer = await (POST ? POST(request) : (GET ?? DELETE)());
       answers.push([answer.status, await answer.json()]);
     } else {
       const { auth } = require(resolve("src/lib/auth/server.ts"));
@@ -240,7 +251,10 @@ const cookie = (name: string, length: number, maxAge: number): unknown[] => [
   { httpOnly: true, maxAge, path: "/", sameSite: "lax" },
 ];
 const HERE = "http://localhost:3000";
-const SET = [cookie("session_token", 77, 1_209_600), cookie("session_data", 838, 300)];
+const SET = [cookie("session_token", 77, 1_209_600)];
+const AWAY = { message: "Sign in required." };
+const KEEP = "keep the cookies as";
+const TAKE = "take the cookies of";
 const GONE = ["session_token", "session_data", "dont_remember"].map((name) => cookie(name, 0, 0));
 const row = (name: string, at: string, otp: string, status: number, body: object): Row => {
   return [name, `${at}/verify`, text(person(ADA, otp)), status, body];
@@ -274,6 +288,19 @@ ROWS.push(
   ["what the library set", "the cookies of the last step", "", 200, SET],
   ["a signed-in visitor", "/api/recruiter/signout", "", 200, SENT],
   ["what the library took away", "the cookies of the last step", "", 200, GONE],
+  ...tries("/api/recruiter/signin", 0, 200, account(ADA)),
+  ["one browser, signed in", KEEP, "one", 200, null],
+  ["another browser, with no cookie", TAKE, "nobody", 200, null],
+  ...tries("/api/recruiter/signin", 0, 200, account(ADA)),
+  ["the other browser, signed in", KEEP, "other", 200, null],
+  ["the first browser again", TAKE, "one", 200, null],
+  ["a signed-in visitor", "/api/recruiter/signout", "", 200, SENT],
+  ["the first browser's cookies from before", TAKE, "one", 200, null],
+  ["cookies kept from before signing out", "/api/recruiter/session", "", 200, { account: null }],
+  ["cookies kept from before signing out", "/api/recruiter/data", "", 401, AWAY],
+  ["cookies kept from before signing out", "/api/recruiter/account", "", 401, AWAY],
+  ["the other browser's cookies", TAKE, "other", 200, null],
+  ["the other browser, still signed in", "/api/recruiter/session", "", 200, account(ADA)],
 );
 
 const visit = (script: string, steps: unknown, setting = {}): SpawnSyncReturns<string> =>

@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 
+export const NOT_FROM_THIS_SITE = "Requests must come from this site.";
+
 export function isSameOrigin(headers: Headers): boolean {
   const origin = headers.get("origin");
   if (origin === null) return true;

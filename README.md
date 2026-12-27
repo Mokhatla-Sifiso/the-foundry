@@ -15,8 +15,9 @@ The Vercel project is connected to this repository.
 
 `.github/workflows/ci.yml` runs on every pull request and on every push to `main`, with the Node.js
 version named in `.nvmrc`. The rule of the project is that a pull request is not merged until every
-check has passed on its latest commit. GitHub does not enforce that rule here: a failed check does
-not block the merge, so whoever merges reads the results first. Each check fails when:
+check has passed on its latest commit. A rule on `main` enforces it: a change goes in through a pull
+request, with its four checks passed on a branch that is up to date, and `main` cannot be
+force-pushed or deleted. Each check fails when:
 
 - **Install** (`npm ci`): `package.json` and the lock file do not agree.
 - **Type-check** (`npx tsc --noEmit`): there is a type error.
@@ -46,10 +47,34 @@ value found in the file.
 
 GitHub's own secret scanning and push protection are also switched on for this repository.
 
+## Checks on the machine
+
+Two Git hooks in `.githooks` run on the machine, before code leaves it. They are off until they are
+switched on in a copy, with one command:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+The hooks run from the branch that is checked out, whatever that branch holds. Do not check out a
+branch from outside this repository in a copy where they are switched on. Read it on GitHub first.
+
+- **On a commit:** the first line of the message follows the rule for the title of a pull request.
+  A merge keeps the message Git writes.
+- **On a push:** the same rule is read for every commit that no remote holds yet, merges aside.
+  Then `npm run typecheck` and `npm run test` run, on the commit that is checked out. Earlier
+  commits of the push are not type-checked or tested. The push stops if anything fails, if a pushed
+  commit is not the one checked out, if the folder differs from the commit, or if the copy holds
+  `.env.local` or another `.env` file besides `.env.example`, in any letter case.
+
+A file that Git ignores does not count as a difference: a commit that needs one passes here and
+fails in the pipeline. Installed packages are not compared with the commit either. Both hooks can be
+passed by with Git's `--no-verify`. The pipeline runs its checks either way.
+
 ## How a change reaches the live site
 
-There is no separate release step: every merge to `main` is deployed. GitHub does not enforce the
-steps below.
+There is no separate release step: every merge to `main` is deployed. Of the steps below, GitHub
+enforces the pull request and its checks, not the security approval.
 
 1. A change is made on a short-lived branch and opened as a pull request against `main`. By the
    project's rule nothing is pushed to `main` directly.
