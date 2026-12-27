@@ -140,7 +140,8 @@ export function Otp({ email, onVerify, error, onResend, signIn }: OtpProps): Rea
         <div className="alt">
           <button type="button" className="signout" onClick={signIn.onDifferentEmail}>
             Use a different email
-          </button>{" "}
+          </button>
+          {" · "}
           <button type="button" className="signout" onClick={signIn.onRequestAccess}>
             Request access
           </button>
