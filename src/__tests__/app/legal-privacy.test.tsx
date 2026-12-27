@@ -50,8 +50,8 @@ describe("Privacy Policy: the attempt counters", () => {
 });
 
 describe("Privacy Policy: consent records", () => {
-  it("carries a version from the seventh on, named for a day from 27 December 2026 on", () => {
-    expect([Number(NUMBER) >= 7, NAMED >= "2026-12-27"]).toEqual([true, true]);
+  it("carries the tenth version, named for a day from 27 December 2026 on", () => {
+    expect([Number(NUMBER), NAMED >= "2026-12-27"]).toEqual([10, true]);
   });
 
   it("says what a consent record holds, and what one saved earlier may still hold", () => {
