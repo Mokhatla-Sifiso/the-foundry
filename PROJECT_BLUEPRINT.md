@@ -470,6 +470,7 @@ The most substantial subsystem: a passwordless, email-OTP recruiter access flow 
 - `emailAndPassword: { enabled: false }` (OTP only).
 - `user.additionalFields.name` is `{ type:"string", required:false, input:false }`. **required:false + input:false is deliberate**: making `name` required broke OTP sign-in (the schema default is `""`, filled later from the signup form/whitelist).
 - `session`: `expiresIn: 14 days`, `updateAge: 1 day`, `cookieCache: { enabled:false }`.
+- `databaseHooks.session.create.before`: a new sign-in is saved with `ipAddress` and `userAgent` empty, at every way in.
 - `plugins`: `emailOTP({ otpLength:6, expiresIn: 5 min, allowedAttempts:5, overrideDefaultEmailVerification:true, sendVerificationOTP → sendOtpEmail(email, otp) })`, then `nextCookies()`.
 - The catch-all route `app/api/auth/[...all]/route.ts` answers 404 to GET and POST and imports nothing: no page uses the library's own addresses, and the site calls the library inside the server.
 - **Client** (`lib/auth/client.ts`): `createAuthClient({ baseURL: NEXT_PUBLIC_AUTH_URL ?? "/", plugins:[emailOTPClient()] })`; re-exports `useSession`, `signOut`.
@@ -2051,6 +2052,11 @@ export const auth = betterAuth({
     updateAge: 60 * 60 * 24,
     cookieCache: { enabled: false },
   },
+  databaseHooks: {
+    session: {
+      create: { before: async () => ({ data: { ipAddress: null, userAgent: null } }) },
+    },
+  },
   plugins: [
     emailOTP({
       otpLength: 6,
@@ -2553,7 +2559,7 @@ export async function logConsent(args: {
 ### `src/lib/privacy/policy.ts`
 
 ```typescript
-export const PRIVACY_POLICY_VERSION = "2026-12-27.v8";
+export const PRIVACY_POLICY_VERSION = "2026-12-27.v10";
 export const COOKIE_POLICY_VERSION = "2026-06-23.v1";
 export const TERMS_VERSION = "2026-06-23.v1";
 export const DATA_CONTROLLER = {
@@ -9465,6 +9471,7 @@ import { LegalLayout } from "@/components/legal/LegalLayout";
 import { DATA_CONTROLLER, PRIVACY_POLICY_VERSION } from "@/lib/privacy/policy";
 const SINCE = "27 December 2026";
 const ASKED = "27 December 2026";
+const ENTERED = "27 December 2026";
 const UPDATED = "27 December 2026";
 export const metadata: Metadata = {
   title: "Privacy Policy",
@@ -9487,8 +9494,10 @@ export default function PrivacyPage(): React.ReactElement {
       </p>
       <ul>
         <li>
-          <strong>Account details</strong>, your full name, work email, company, role you&apos;re
-          hiring for, and a company website / LinkedIn URL. You give this when you request access.
+          <strong>Account details</strong>: when you enter the emailed code at guest, executive or
+          recruiter entry, the site makes an account with your email address, if you have none yet,
+          also if you go no further. It holds your name and email; recruiter sign-up adds your
+          company, the role you&apos;re hiring for and a company website / LinkedIn URL.
         </li>
         <li>
           <strong>Access requests</strong>: when you ask for access through guest or executive
@@ -9511,8 +9520,12 @@ export default function PrivacyPage(): React.ReactElement {
           session token after verification so you stay signed in.
         </li>
         <li>
-          <strong>Technical metadata</strong>, the IP address and user-agent of the device that
-          signed in, kept with that sign-in for fraud prevention.
+          <strong>Sign-ins</strong>: each time you enter a code, at any entry, I keep when that
+          sign-in started and when it runs out, so that you stay signed in. From {ENTERED}, no
+          network address or browser details are kept with a new sign-in. Sign-ins made on or before{" "}
+          {ENTERED} may still hold them; these have not yet been removed. Guest and executive entry
+          make an account too: to delete it with its sign-ins, open <code>/recruiter</code>, sign in
+          with the same email and use &ldquo;Delete my account&rdquo;.
         </li>
         <li>
           <p>
@@ -9545,8 +9558,8 @@ export default function PrivacyPage(): React.ReactElement {
           access you ask for.
         </li>
         <li>
-          <strong>Legitimate interest</strong> (Art. 6(1)(f)), fraud prevention, answering the
-          messages you send me, and anonymous cookieless performance monitoring (Vercel Speed
+          <strong>Legitimate interest</strong> (Art. 6(1)(f)), stopping abuse of the site, answering
+          the messages you send me, and anonymous cookieless performance monitoring (Vercel Speed
           Insights).
         </li>
         <li>
@@ -9590,7 +9603,9 @@ export default function PrivacyPage(): React.ReactElement {
           account&apos;s email. It does not hold everything: contact messages, a launch update
           sign-up, the emails I received about your requests and requests sent under another address
           are not in it. Email me and I will send you those. Cookie answers you gave while signed
-          out are not in the file either, because they are not linked to an account.
+          out are not in the file either, because they are not linked to an account. For each
+          sign-in the file gives when it started and, where an older one still holds them, the
+          network address and browser details. It does not give when it was renewed or runs out.
         </li>
         <li>
           <strong>Rectification</strong>, update your name, company, role, and URL by going through
