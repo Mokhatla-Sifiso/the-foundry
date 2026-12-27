@@ -71,10 +71,11 @@ export default function PrivacyPage(): React.ReactElement {
           </p>
         </li>
         <li>
-          <strong>Usage analytics</strong>, only if you accept analytics cookies: pages viewed,
-          approximate location, device and browser, and a random client ID, collected through Google
-          Analytics so I can see how the site is used. Advertising and cross-site signals are
-          switched off.
+          <strong>Usage analytics</strong>, only if you accept analytics cookies: pages viewed, the
+          address of the page you came from, on this site or another, without anything after a
+          &ldquo;?&rdquo;, approximate location, device and browser, and a random client ID,
+          collected through Google Analytics so I can see how the site is used. Advertising and
+          cross-site signals are switched off.
         </li>
         <li>
           <strong>Performance metrics</strong>: anonymous page-load timings (Core Web Vitals) and
