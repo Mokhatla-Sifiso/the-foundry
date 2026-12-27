@@ -139,7 +139,7 @@ stand(resolve("src/lib/db.ts"), {
         body: text,
         headers: origin ? { origin, host: "localhost:3000" } : {},
       });
-      const answer = await (POST ? POST(request) : (GET ?? DELETE)());
+      const answer = await (POST ?? GET ?? DELETE)(request);
       answers.push([answer.status, await answer.json()]);
     } else {
       const { auth } = require(resolve("src/lib/auth/server.ts"));

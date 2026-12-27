@@ -34,7 +34,10 @@ export default function PrivacyPage(): React.ReactElement {
           entry, I keep your name, your email, what you asked for, your message, when you sent it,
           and what I decided and when. I use these to answer you. From {ASKED}, no network address
           or browser details are saved with a request. Requests sent on or before {ASKED} may still
-          hold them; these have not yet been removed. A request stays until you ask me to delete it.
+          hold them; these have not yet been removed. A request stays until you ask me to delete it,
+          or until you delete your account with &ldquo;Delete my account&rdquo;, if the request was
+          sent with that account&apos;s email. Each request is also emailed to me, and that copy
+          stays until I delete it; ask me and I will delete both.
         </li>
         <li>
           <strong>Contact messages</strong>: when you use the contact form, your name, your email,
@@ -163,9 +166,10 @@ export default function PrivacyPage(): React.ReactElement {
       <h2>Retention</h2>
       <p>
         An account is kept until you delete it or ask me to delete it. Its sign-ins and the consent
-        records linked to it go with it. Consent records that are not linked to an account are kept
-        with no end date. None of these is deleted by age. A sign-in that has run out may be removed
-        if its browser comes back with it.
+        records linked to it go with it. When you delete it with &ldquo;Delete my account&rdquo;, so
+        do the access requests sent with its email. Consent records that are not linked to an
+        account are kept with no end date. None of these is deleted by age. A sign-in that has run
+        out may be removed if its browser comes back with it.
       </p>
 
       <h2>Your rights</h2>
@@ -173,18 +177,24 @@ export default function PrivacyPage(): React.ReactElement {
       <ul>
         <li>
           <strong>Access</strong>, export your account data as JSON via <code>/recruiter</code> →
-          &ldquo;Export my data&rdquo;. That file does not hold everything: access requests, contact
-          messages and a launch update sign-up are not in it, and older records may hold details it
-          leaves out. Email me and I will send you the rest.
+          &ldquo;Export my data&rdquo;. The file includes the access requests sent with your
+          account&apos;s email. It does not hold everything: contact messages, a launch update
+          sign-up, the emails I received about your requests and requests sent under another address
+          are not in it. Email me and I will send you those. Cookie answers you gave while signed
+          out are not in the file either, because they are not linked to an account.
         </li>
         <li>
           <strong>Rectification</strong>, update your name, company, role, and URL by going through
           sign-up again with the same email.
         </li>
         <li>
-          <strong>Erasure</strong>, delete your account and the profile data with it via{" "}
-          <code>/recruiter</code> → &ldquo;Delete my account&rdquo;. Access requests, contact
-          messages and a launch update sign-up do not go with it: email me and I will delete them.
+          <strong>Erasure</strong>, delete your account via <code>/recruiter</code> → &ldquo;Delete
+          my account&rdquo;. Your profile data and the access requests sent with your account&apos;s
+          email are deleted with it. Contact messages, a launch update sign-up, the emails I
+          received about your requests and requests sent under another address do not go with it:
+          email me and I will delete them. For a request sent under another address, you can also
+          sign in with that address and delete its account. Cookie answers you gave while signed out
+          are not deleted with your account either, because they are not linked to it.
         </li>
         <li>
           <strong>Withdraw consent</strong>, reopen the cookie banner at any time from the footer.
@@ -201,12 +211,12 @@ export default function PrivacyPage(): React.ReactElement {
 
       <h2>International transfers</h2>
       <p>
-        My database is kept by Neon. The site&apos;s own code runs on Vercel in Washington, D.C.,
-        United States, and traffic may pass through Vercel&apos;s network in other places. Standard
-        contractual clauses (or the equivalent transfer mechanism) are in place with each processor.
-        If you consent to analytics, Google Analytics transfers usage data to the United States
-        under Google&apos;s Standard Contractual Clauses and its EU&ndash;US Data Privacy Framework
-        certification.
+        My database is kept by Neon. The part of the site that saves data runs on Vercel in
+        Washington, D.C., United States, and traffic may pass through Vercel&apos;s network in other
+        places. Standard contractual clauses (or the equivalent transfer mechanism) are in place
+        with each processor. If you consent to analytics, Google Analytics transfers usage data to
+        the United States under Google&apos;s Standard Contractual Clauses and its EU&ndash;US Data
+        Privacy Framework certification.
       </p>
 
       <h2>Changes to this policy</h2>

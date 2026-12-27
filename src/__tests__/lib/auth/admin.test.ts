@@ -43,6 +43,12 @@ describe("getSessionContext", () => {
     await expect(getSessionContext()).resolves.toBeNull();
   });
 
+  it.each([undefined, null])("gives no context for a session whose email is %s", async (email) => {
+    getSession.mockResolvedValue({ user: { id: "u1", email, name: "Jordan" } });
+    whitelistFind.mockResolvedValue(null);
+    await expect(getSessionContext().catch(() => null)).resolves.toBeNull();
+  });
+
   it("returns an admin context when the user is whitelisted", async () => {
     getSession.mockResolvedValue({
       user: { id: "u1", email: "admin@acme.co", name: "Admin" },

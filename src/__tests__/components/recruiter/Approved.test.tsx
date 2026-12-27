@@ -33,10 +33,10 @@ describe("Approved", () => {
     await user.click(screen.getByRole("button", { name: /Not you\? Sign out/i }));
     expect(onSignOut).toHaveBeenCalledTimes(1);
   });
-  it("says above the two buttons that they do not yet cover everything", () => {
+  it("says above the two buttons what they cover and what they do not", () => {
     const { container } = render(<Approved account={ACCOUNT} onSignOut={() => {}} />);
     expect(container.querySelector("details")?.textContent).toMatch(
-      /or to delete it entirely\.\s*The buttons below do not yet cover everything, such as access requests: for the rest, email the address in the Privacy Policy\.\s*Export my data/,
+      /or to delete it entirely\.\s*The buttons below cover your account and the access requests sent with this email\. They do not cover everything, such as contact messages or a launch update sign-up: for the rest, email the address in the Privacy Policy\.\s*Export my data/,
     );
   });
   it("asks before it deletes an account, and says afterwards that the account was deleted", async () => {
@@ -46,7 +46,7 @@ describe("Approved", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Delete my account" }));
     expect(asked.mock.calls).toEqual([
       [
-        "Delete your account? This can't be undone. Access requests you sent are not deleted with it: to have them deleted, email the address in the Privacy Policy. You'll need to request access again to download the CV.",
+        "Delete your account? This can't be undone. The access requests sent with this email are deleted with it, including any still waiting for an answer. Not deleted: my emails about them, requests sent under another address, contact messages and a launch update sign-up. To have those deleted, write to the address in the Privacy Policy. Cookie answers you gave while signed out are not linked to your account, so they stay. You'll need to request access again to download the CV.",
       ],
     ]);
     expect(jest.mocked(toast.success).mock.calls).toEqual([["Your account was deleted."]]);
