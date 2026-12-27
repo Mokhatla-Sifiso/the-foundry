@@ -33,6 +33,12 @@ describe("Approved", () => {
     await user.click(screen.getByRole("button", { name: /Not you\? Sign out/i }));
     expect(onSignOut).toHaveBeenCalledTimes(1);
   });
+  it("says above the two buttons that they do not yet cover everything", () => {
+    const { container } = render(<Approved account={ACCOUNT} onSignOut={() => {}} />);
+    expect(container.querySelector("details")?.textContent).toMatch(
+      /or to delete it entirely\.\s*The buttons below do not yet cover everything, such as access requests: for the rest, email the address in the Privacy Policy\.\s*Export my data/,
+    );
+  });
   it("asks before it deletes an account, and says afterwards that the account was deleted", async () => {
     const asked = jest.spyOn(window, "confirm").mockReturnValue(true);
     const onDeleted = jest.fn();
