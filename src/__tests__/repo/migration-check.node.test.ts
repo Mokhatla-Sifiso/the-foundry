@@ -177,6 +177,17 @@ describe("the migration check", () => {
     expect(code).toBe(1);
   });
 
+  it("refuses a new migration with an early date and no BEGIN and COMMIT", async () => {
+    const dir = made([]);
+    const at = path.join(dir, "prisma/migrations/20261001000000_early");
+    mkdirSync(at);
+    writeFileSync(path.join(at, "migration.sql"), ADD);
+    writeFileSync(path.join(at, "down.sql"), DROP);
+    const { code, out } = await check(dir);
+    expect(out).toMatch(/20261001000000_early: .*in the three lines/);
+    expect(code).toBe(1);
+  });
+
   it.each([
     ["no migrations", [], false],
     ["no baseline", [{ up: BASE, down: 'DROP TABLE "thing";' }], false],
