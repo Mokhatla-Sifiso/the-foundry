@@ -12,12 +12,15 @@ import {
   setGaDisabled,
 } from "@/lib/analytics/ga";
 
+const PAGES_WITHOUT = new Set(["/updates/confirm", "/updates/unsubscribe"]);
+
 type GoogleAnalyticsProps = Readonly<{ nonce?: string }>;
 
 export function GoogleAnalytics({ nonce }: GoogleAnalyticsProps): React.ReactElement | null {
   const { record } = useConsent();
   const pathname = usePathname();
   const granted = isGaConfigured() && isGranted(record, "analytics");
+  const active = granted && !PAGES_WITHOUT.has(pathname);
   const everGranted = useRef(false);
   const firstView = useRef(true);
 
@@ -36,15 +39,15 @@ export function GoogleAnalytics({ nonce }: GoogleAnalyticsProps): React.ReactEle
   }, [granted]);
 
   useEffect(() => {
-    if (!granted) return;
+    if (!active) return;
     if (firstView.current) {
       firstView.current = false;
       return;
     }
-    gaPageView(`${pathname}${window.location.search}`);
-  }, [granted, pathname]);
+    gaPageView(pathname);
+  }, [active, pathname]);
 
-  if (!granted) return null;
+  if (!active) return null;
 
   return (
     <>
@@ -55,7 +58,7 @@ export function GoogleAnalytics({ nonce }: GoogleAnalyticsProps): React.ReactEle
         src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`}
       />
       <Script id="ga-init" strategy="afterInteractive" nonce={nonce}>
-        {`window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${GA_MEASUREMENT_ID}',{allow_google_signals:false,allow_ad_personalization_signals:false});`}
+        {`window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${GA_MEASUREMENT_ID}',{allow_google_signals:false,allow_ad_personalization_signals:false,page_location:location.origin+location.pathname,page_referrer:document.referrer.split(/[?#]/)[0]});`}
       </Script>
     </>
   );
