@@ -77,14 +77,19 @@ const REFUSED: [string, Change[], RegExp][] = [
     /no made-up row: part/,
   ],
   [
+    "a table without a made-up row that the last migration adds",
+    [{ up: LINKED, down: 'DROP TABLE "part";' }],
+    /_change: no made-up row: part/,
+  ],
+  [
     "rows that make the two ways end differently",
     [
       {
-        up: 'DO $$ BEGIN IF EXISTS (SELECT 1 FROM "thing") THEN CREATE TABLE "extra" (); END IF; END $$;',
-        down: 'DROP TABLE IF EXISTS "extra";',
+        up: 'DO $$ BEGIN IF EXISTS (SELECT 1 FROM "thing") THEN CREATE INDEX "extra" ON "thing" ("note"); END IF; END $$;',
+        down: 'DROP INDEX IF EXISTS "extra";',
       },
     ],
-    /differs with rows: table extra/,
+    /differs with rows: index extra/,
   ],
 ];
 
