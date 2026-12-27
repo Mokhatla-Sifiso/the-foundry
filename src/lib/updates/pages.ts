@@ -46,6 +46,19 @@ const SIGN_UP_AGAIN: StatusAction = {
   primary: true,
 };
 
+const openedWithoutLink = (params: Params): boolean =>
+  params.token === undefined && params.status === undefined;
+
+function askForLink(ifNotDone: string): StatusView {
+  return {
+    icon: "mail",
+    muted: true,
+    title: "Open the link in your email again",
+    body: `This page needs the link from the email. ${ifNotDone}`,
+    action: BACK,
+  };
+}
+
 function retryAlert(status: string | undefined): string | undefined {
   if (status === "limited") return RATE_LIMITED;
   if (status === "error") return SERVER_ERROR;
@@ -53,6 +66,9 @@ function retryAlert(status: string | undefined): string | undefined {
 }
 
 export function confirmView(params: Params): StatusView {
+  if (openedWithoutLink(params)) {
+    return askForLink("If you haven't pressed Confirm yet, open the link in the email again.");
+  }
   const status = first(params.status);
   const token = parseToken(first(params.token));
   if (status === "confirmed") {
@@ -99,6 +115,11 @@ export function confirmView(params: Params): StatusView {
 }
 
 export function unsubscribeView(params: Params): StatusView {
+  if (openedWithoutLink(params)) {
+    return askForLink(
+      "If you haven't unsubscribed yet, your address may still be on the list; open the link in the email again.",
+    );
+  }
   const status = first(params.status);
   const token = parseToken(first(params.token));
   if (status === "removed") {
