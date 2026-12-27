@@ -50,8 +50,8 @@ describe("Privacy Policy: the attempt counters", () => {
 });
 
 describe("Privacy Policy: consent records", () => {
-  it("carries a version from the seventh on, named for a day from 27 December 2026 on", () => {
-    expect([Number(NUMBER) >= 7, NAMED >= "2026-12-27"]).toEqual([true, true]);
+  it("carries a version from the eighth on, named for a day from 27 December 2026 on", () => {
+    expect([Number(NUMBER) >= 8, NAMED >= "2026-12-27"]).toEqual([true, true]);
   });
 
   it("says what a consent record holds, and what one saved earlier may still hold", () => {
@@ -70,7 +70,7 @@ describe("Privacy Policy: consent records", () => {
     const { container } = render(<PrivacyPage />);
     const text = container.textContent ?? "";
     expect(text).toContain(
-      "An account is kept until you delete it or ask me to delete it. Its sign-ins and the consent records linked to it go with it. Consent records that are not linked to an account are kept with no end date. None of these is deleted by age.",
+      "An account is kept until you delete it or ask me to delete it. Its sign-ins and the consent records linked to it go with it. When you delete it with “Delete my account”, so do the access requests sent with its email. Consent records that are not linked to an account are kept with no end date. None of these is deleted by age.",
     );
     expect(text).toContain("user-agent of the device that signed in");
     expect(text).toContain("Legitimate interest (Art. 6(1)(f)), fraud prevention, ");
@@ -91,19 +91,26 @@ describe("Privacy Policy: consent records", () => {
 
 describe("Privacy Policy: access requests", () => {
   it.each([
-    `Access requests: when you ask for access through guest or executive entry, I keep your name, your email, what you asked for, your message, when you sent it, and what I decided and when. I use these to answer you. From ${ASKED}, no network address or browser details are saved with a request. Requests sent on or before ${ASKED} may still hold them; these have not yet been removed. A request stays until you ask me to delete it.`,
+    `Access requests: when you ask for access through guest or executive entry, I keep your name, your email, what you asked for, your message, when you sent it, and what I decided and when. I use these to answer you. From ${ASKED}, no network address or browser details are saved with a request. Requests sent on or before ${ASKED} may still hold them; these have not yet been removed. A request stays until you ask me to delete it, or until you delete your account with "Delete my account", if the request was sent with that account's email. Each request is also emailed to me, and that copy stays until I delete it; ask me and I will delete both.`,
     "Contract / pre-contract (GDPR Art. 6(1)(b)), you give your details, at sign-up or in an access request, to take a step toward a hiring conversation or to get the access you ask for.",
     "Contact messages: when you use the contact form, your name, your email, what it is about and your message are emailed to me. The site does not save them in its database. I keep the email until I delete it; ask me and I will. Sending one counts attempts by network address for a short time, to stop abuse.",
     "Legitimate interest (Art. 6(1)(f)), fraud prevention, answering the messages you send me, and anonymous cookieless performance monitoring (Vercel Speed Insights).",
     "Neon (Postgres database), stores user records, access requests and consent logs.",
-    "My database is kept by Neon. The site's own code runs on Vercel in Washington, D.C., United States, and traffic may pass through Vercel's network in other places.",
+    "My database is kept by Neon. The part of the site that saves data runs on Vercel in Washington, D.C., United States, and traffic may pass through Vercel's network in other places.",
     "Resend, delivers the one-time verification code, the emails about access requests, your contact form message, and the launch update confirmation and announcement.",
-    'Access, export your account data as JSON via /recruiter → "Export my data". That file does not hold everything: access requests, contact messages and a launch update sign-up are not in it, and older records may hold details it leaves out. Email me and I will send you the rest.',
-    'Erasure, delete your account and the profile data with it via /recruiter → "Delete my account". Access requests, contact messages and a launch update sign-up do not go with it: email me and I will delete them.',
+    'Access, export your account data as JSON via /recruiter → "Export my data". The file includes the access requests sent with your account\'s email. It does not hold everything: contact messages, a launch update sign-up, the emails I received about your requests and requests sent under another address are not in it. Email me and I will send you those.',
+    'Erasure, delete your account via /recruiter → "Delete my account". Your profile data and the access requests sent with your account\'s email are deleted with it. Contact messages, a launch update sign-up, the emails I received about your requests and requests sent under another address do not go with it: email me and I will delete them. For a request sent under another address, you can also sign in with that address and delete its account.',
     "None of these is deleted by age. A sign-in that has run out may be removed if its browser comes back with it.",
   ])("says: %s", (words) => {
     const { container } = render(<PrivacyPage />);
     expect((container.textContent ?? "").replace(/[“”]/g, '"')).toContain(words);
+  });
+
+  it("no longer says what was so before requests went into the file and with the account", () => {
+    const { container } = render(<PrivacyPage />);
+    expect(container.textContent).not.toMatch(
+      /until you ask me to delete it\.|the profile data with it|That file does not|may hold details|send you the rest|Access requests, contact|own code runs/,
+    );
   });
 
   it("does not say that the export or the deletion is of everything, or where data is", () => {
