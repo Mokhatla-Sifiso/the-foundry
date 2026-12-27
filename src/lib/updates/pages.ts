@@ -1,3 +1,4 @@
+import { DATA_CONTROLLER } from "@/lib/privacy/policy";
 import { RATE_LIMITED, SERVER_ERROR } from "./messages";
 import { parseToken } from "./validation";
 
@@ -44,6 +45,14 @@ const SIGN_UP_AGAIN: StatusAction = {
   label: "Sign up again",
   icon: "bell",
   primary: true,
+};
+
+const EMAIL_ME: StatusAction = {
+  kind: "link",
+  href: `mailto:${DATA_CONTROLLER.email}?subject=${encodeURIComponent("Unsubscribe me")}`,
+  label: "Email me",
+  icon: "arrow",
+  primary: false,
 };
 
 const openedWithoutLink = (params: Params): boolean =>
@@ -94,7 +103,7 @@ export function confirmView(params: Params): StatusView {
       icon: "alert",
       muted: true,
       title: "This link doesn't work",
-      body: "It may have been used already, or copied only in part. Sign up again to get a new one.",
+      body: "It may be copied only in part or come from an older email. If you've already seen “You're on the list” and haven't unsubscribed, you're still on it, and signing up again sends nothing. If not, sign up again to get a new link.",
       action: SIGN_UP_AGAIN,
     };
   }
@@ -136,8 +145,8 @@ export function unsubscribeView(params: Params): StatusView {
       icon: "alert",
       muted: true,
       title: "This link doesn't work",
-      body: "Your address may already have been removed. Nothing else is needed.",
-      action: BACK,
+      body: "It may be copied only in part or come from an older email, or your address may already have been removed. Open the link in the newest email again; if you still see this, email me and I'll remove you if you're still on the list.",
+      action: EMAIL_ME,
     };
   }
   return {
