@@ -12,8 +12,23 @@ const OPENING = ["BEGIN", "SET LOCAL lock_timeout = '3s'"];
 const FORM = [...OPENING, "COMMIT"];
 const CONTROL =
   /^((BEGIN|START|COMMIT|END|ROLLBACK|ABORT|SAVEPOINT|RELEASE)\b|SET\b.*lock_timeout)/i;
-const ADDS = /^(CREATE (TYPE|TABLE|(UNIQUE )?INDEX)\b|ALTER TYPE [\w.]+ ADD VALUE\b)/i;
-const BRACKETS = /[([][^()[\]]*[)\]]/g;
+const WORD = "[a-z_]\\w*";
+const LIST = `${WORD}(?: ?, ?${WORD})*`;
+const ORDERED = `${WORD}(?: (?:asc|desc))?`;
+const TYPE = `(?!(?:small|big)?serial[248]?\\b)${WORD}(?: ?\\( ?\\d+(?: ?, ?\\d+)? ?\\))?(?: ?\\[\\])?`;
+const VALUE = "(?:'|-?\\d+(?:\\.\\d+)?|true|false|current_timestamp)";
+const ON = "(?: on (?:delete|update) (?:cascade|restrict|no action|set null|set default))*";
+const COLUMN = `add column ${WORD} ${TYPE}(?: not null)?(?: default ${VALUE})?`;
+const KEY = `add constraint ${WORD} foreign key ?\\( ?${LIST} ?\\) ?references ${WORD} ?\\( ?${LIST} ?\\)${ON}`;
+const FORMS = [
+  `create type ${WORD} as enum ?\\( ?(?:'(?: ?, ?')*)? ?\\)`,
+  `create table ${WORD} ?#`,
+  `create (?:unique )?index ${WORD} on ${WORD} ?\\( ?${ORDERED}(?: ?, ?${ORDERED})* ?\\)`,
+  `alter type ${WORD} add value '`,
+  `alter table ${WORD} (?:${COLUMN}|${KEY})(?: ?, ?(?:${COLUMN}|${KEY}))*`,
+].map((form) => new RegExp(`^${form}$`, "i"));
+const UNREADABLE = /[$\\]|\/\*/;
+const GROUP = /\([^()]*\)/g;
 const TOKEN =
   /--[^\n]*|\/\*[\s\S]*?\*\/|\b[eE]'(?:\\[\s\S]|''|[^'\\])*'|'(?:''|[^'])*'|"(?:""|[^"])*"|\$([A-Za-z_]\w*|)\$[\s\S]*?\$\1\$|;|[\s\S]/g;
 const STRUCTURE = `
@@ -67,14 +82,16 @@ function inTheLines(text) {
   return opened && all.at(-1) === "COMMIT" && !inside.some((statement) => CONTROL.test(statement));
 }
 
-function onlyAdds(statement) {
-  const quoted = /^(["'$]|[eE]')./s;
-  const tokens = [...statement.matchAll(TOKEN)].map(([token]) => token);
-  let bare = oneLine(tokens.map((token) => (quoted.test(token) ? "x" : token)).join(""));
-  while (bare.match(BRACKETS)) bare = bare.replace(BRACKETS, "");
-  const table = /^ALTER TABLE (?:IF EXISTS )?(?:ONLY )?[\w.]+ (.*)$/i.exec(bare);
-  const adding = (action) => /^ADD (COLUMN|CONSTRAINT) /i.test(action.trim());
-  return ADDS.test(bare) || Boolean(table?.[1].split(",").every(adding));
+function listed(statement) {
+  const tokens = [...statement.matchAll(TOKEN)].map(([token]) => {
+    if (token.startsWith("'")) return "'";
+    if (token.startsWith('"')) return /^"\w+"$/.test(token) ? token.slice(1, -1) : "quoted";
+    return token;
+  });
+  const bare = tokens.join("").replace(/[ \t\n\f]+/g, " ");
+  let flat = bare;
+  while (flat.match(GROUP)) flat = flat.replace(GROUP, "#");
+  return FORMS.some((form) => form.test(/^create table /i.test(bare) ? flat : bare));
 }
 
 function judge(shape, after) {
@@ -129,11 +146,18 @@ function find() {
     if (index > 0 && !NAME.test(name)) throw new Refused(`${name}: not named as a migration`);
     if (!up.trim()) throw new Refused(`${name}: migration.sql is missing or empty`);
     if (index > 0 && !down.trim()) throw new Refused(`${name}: down.sql is missing or empty`);
+    if ([up, down].some((text) => text.includes("\r"))) {
+      throw new Refused(`${name}: write the file with plain line ends`);
+    }
     if (!WITHOUT_THE_LINES.includes(name) && ![up, down].every(inTheLines)) {
       throw new Refused(`${name}: migration.sql and down.sql must each stand in the three lines`);
     }
     const approval = read(path.join(MIGRATIONS, name, "architect-approval.txt"));
-    return { name, up, down, approval, rows: read(path.join(DATA, `${name}.sql`)) };
+    const rows = read(path.join(DATA, `${name}.sql`));
+    if (!statements(rows).every((statement) => /^INSERT INTO\b/i.test(statement))) {
+      throw new Refused(`${name}: made-up rows may only INSERT INTO`);
+    }
+    return { name, up, down, approval, rows };
   });
 }
 
@@ -204,10 +228,11 @@ async function oneAtATime(db, migrations, forLive) {
     await send(db, name, up);
     const after = await structure(db);
     const flags = [
+      ...(UNREADABLE.test(up) ? ["cannot be read with certainty"] : []),
       ...judge(shape, after),
       ...rowsLost(data, await contents(db, after)),
       ...statements(up)
-        .filter((statement) => !FORM.includes(statement) && !onlyAdds(statement))
+        .filter((statement) => !FORM.includes(statement) && !listed(statement))
         .map((statement) => `not on the list: ${oneLine(statement).slice(0, 80)}`),
     ];
     if (!flags.length && approval) throw new Refused(`${name}: an approval is not needed here`);
@@ -223,7 +248,8 @@ async function oneAtATime(db, migrations, forLive) {
     if (wrong.length) throw new Refused(`${name}: down.sql does not restore ${wrong.join(", ")}`);
     await send(db, name, up);
     await send(db, name, rows);
-    console.log(`${name}: ${held ? flags.join("; ") : "passed"}`);
+    const said = `${held ? "" : "approved: "}${flags.join("; ")}`;
+    console.log(`${name}: ${flags.length ? said : "passed"}`);
     refused ||= held;
   }
   const shape = await structure(db);
