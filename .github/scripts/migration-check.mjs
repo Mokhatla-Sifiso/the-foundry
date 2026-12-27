@@ -329,7 +329,7 @@ if (!given) {
   }
   if (given.port) {
     setTimeout(() => {
-      console.error("the server does not answer");
+      console.error("the check on the server did not finish within 20 seconds");
       process.exit(1);
     }, SERVER_DEADLINE_MS).unref();
   }
