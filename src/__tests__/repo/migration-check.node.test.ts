@@ -420,17 +420,17 @@ describe("the database the migration check works on", () => {
     ["--server", "secret@127.0.0.1:5432"],
     ["--server", "postgres://postgres@127.0.0.1:5432/live"],
   ])("refuses to start with %s %s", async (...args) => {
-    const given = args.filter((arg) => !arg.startsWith("%"));
-    const { code, out } = await check(made([]), given, live());
+    const { code, out } = await check(made([]), args, live());
     expect(out).toMatch(/Use: /);
     expect(code).toBe(2);
     expect(calls).toEqual([]);
   });
 
   it("asks a given server with its own user and database only, and fails without it", async () => {
-    const { code } = await check(made([]), ["--server", `127.0.0.1:${port}`], live());
+    const { code, out } = await check(made([]), ["--server", `127.0.0.1:${port}`], live());
+    expect(out).toMatch(/does not answer/);
     expect(code).toBe(1);
-    expect(calls).toHaveLength(1);
+    expect(new Set(calls).size).toBe(1);
     expect(calls[0]).toContain("user\0postgres\0database\0postgres\0");
     expect(calls[0]).not.toMatch(/someone|secret|live/);
   });

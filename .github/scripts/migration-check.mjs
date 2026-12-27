@@ -1,11 +1,13 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
+import postgres from "postgres";
 
 const MIGRATIONS = "prisma/migrations";
 const DATA = "prisma/made-up-data";
 const BASELINE = "0_init";
+const SERVER_DEADLINE_MS = 20_000;
 const NAME = /^\d{14}_\w+$/;
 const WITHOUT_THE_LINES = [BASELINE, "20261105120000_add_update_subscriber"];
 const OPENING = ["BEGIN", "SET LOCAL lock_timeout = '3s'"];
@@ -170,7 +172,27 @@ function find() {
   });
 }
 
-async function emptyDatabase() {
+function connect(port, database) {
+  const password = () => "";
+  const fixed = { host: "127.0.0.1", port, user: "postgres", password, database };
+  return postgres({ ...fixed, ssl: false, max: 1, connect_timeout: 10, onnotice: () => {} });
+}
+
+async function emptyDatabaseOn(port) {
+  const name = `migration_check_${randomBytes(8).toString("hex")}`;
+  const first = connect(port, "postgres");
+  await first.unsafe(`CREATE DATABASE ${name}`);
+  await first.end();
+  const sql = connect(port, name);
+  return {
+    run: (text) => sql.unsafe(text),
+    rows: async (text) => [...(await sql.unsafe(text))],
+    end: () => sql.end(),
+  };
+}
+
+async function emptyDatabase(port) {
+  if (port) return emptyDatabaseOn(port);
   const database = new PGlite();
   return {
     run: (sql) => database.exec(sql),
@@ -266,10 +288,10 @@ async function oneAtATime(db, migrations, forLive) {
   return { shape, refused };
 }
 
-async function check(forLive) {
+async function check({ forLive, port }) {
   const migrations = find();
-  const first = await emptyDatabase();
-  const second = await emptyDatabase();
+  const first = await emptyDatabase(port);
+  const second = await emptyDatabase(port);
   try {
     const wanted = await straight(first, migrations);
     const { shape, refused } = await oneAtATime(second, migrations, forLive);
@@ -282,13 +304,37 @@ async function check(forLive) {
   }
 }
 
-const args = process.argv.slice(2);
-if (args.some((arg) => arg !== "--for-live")) {
-  console.error("Use: node .github/scripts/migration-check.mjs [--for-live]");
+function options(args) {
+  const found = { forLive: false, port: 0 };
+  for (let at = 0; at < args.length; at += 1) {
+    if (args[at] === "--for-live") {
+      found.forLive = true;
+      continue;
+    }
+    const address = /^127\.0\.0\.1:([1-9]\d{0,4})$/.exec(args[at + 1] ?? "");
+    if (args[at] !== "--server" || !address || Number(address[1]) > 65535) return null;
+    found.port = Number(address[1]);
+    at += 1;
+  }
+  return found;
+}
+
+const given = options(process.argv.slice(2));
+if (!given) {
+  console.error("Use: migration-check.mjs [--for-live] [--server 127.0.0.1:<port>]");
   process.exitCode = 2;
 } else {
+  for (const name of Object.keys(process.env)) {
+    if (name.startsWith("PG")) delete process.env[name];
+  }
+  if (given.port) {
+    setTimeout(() => {
+      console.error("the server does not answer");
+      process.exit(1);
+    }, SERVER_DEADLINE_MS).unref();
+  }
   try {
-    const passed = await check(args.length > 0);
+    const passed = await check(given);
     process.exitCode = passed ? 0 : 1;
   } catch (error) {
     console.error(error instanceof Refused ? error.message : error);
