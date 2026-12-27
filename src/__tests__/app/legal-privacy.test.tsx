@@ -50,8 +50,8 @@ describe("Privacy Policy: the attempt counters", () => {
 });
 
 describe("Privacy Policy: consent records", () => {
-  it("carries a version from the eighth on, named for a day from 27 December 2026 on", () => {
-    expect([Number(NUMBER) >= 8, NAMED >= "2026-12-27"]).toEqual([true, true]);
+  it("carries the ninth version, named for a day from 27 December 2026 on", () => {
+    expect([Number(NUMBER), NAMED >= "2026-12-27"]).toEqual([9, true]);
   });
 
   it("says what a consent record holds, and what one saved earlier may still hold", () => {
@@ -131,7 +131,9 @@ describe("Privacy Policy: analytics", () => {
     expect(text).toContain(
       "processes usage analytics, with a random ID for your browser, when you consent.",
     );
-    expect(text).toContain("only if you accept analytics cookies: pages viewed, approximate");
+    expect(text).toContain(
+      "only if you accept analytics cookies: pages viewed, the address of the page you came from, on this site or another, without anything after a “?”, approximate location, device and browser, and a random client ID, collected through Google Analytics",
+    );
     expect(text).not.toMatch(/anonymous usage analytics|across the whole site/);
   });
 });
