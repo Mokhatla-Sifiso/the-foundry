@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -61,8 +61,8 @@ function check(cwd: string, args: string[] = [], env: Record<string, string> = {
 const REFUSED: [string, Change[], RegExp][] = [
   ["a broken migration", [{ up: `${ADD} SELECT nothing;`, down: DROP }], /nothing of it stayed/],
   ["a down file that is wrong", [{ up: ADD, down: "SELECT 1;" }], /restore column thing\.a/],
-  ["no down file", [{ up: ADD }], /down\.sql/],
-  ["an empty down file", [{ up: ADD, down: "" }], /down\.sql/],
+  ["no down file", [{ up: ADD }], /down\.sql is missing/],
+  ["an empty down file", [{ up: ADD, down: "" }], /down\.sql is missing/],
   [
     "a down file that loses a row",
     [{ up: ADD, down: `DELETE FROM "thing"; ${DROP}` }],
@@ -101,6 +101,22 @@ describe("the migration check", () => {
   ])("refuses %s", async (_name, changes, baseline) => {
     const { code, out } = await check(made(changes, ROW, baseline));
     expect(out).toMatch(/0_init/);
+    expect(code).toBe(1);
+  });
+
+  it.each([
+    ["a baseline without its note", "0_init/BASELINE.md", null, /first migration must be/],
+    ["a folder before the baseline", "00_early/migration.sql", BASE, /first migration must be/],
+    ["a folder not named as a migration", "later/migration.sql", BASE, /not named as/],
+    ["an empty migration", "0_init/migration.sql", "", /migration\.sql is missing/],
+  ])("refuses %s", async (_name, file, text, reason) => {
+    const dir = made([]);
+    const at = path.join(dir, "prisma/migrations", file);
+    mkdirSync(path.dirname(at), { recursive: true });
+    if (text === null) rmSync(at);
+    else writeFileSync(at, text);
+    const { code, out } = await check(dir);
+    expect(out).toMatch(reason);
     expect(code).toBe(1);
   });
 
