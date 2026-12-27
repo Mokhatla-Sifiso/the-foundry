@@ -7,7 +7,7 @@ const MIGRATIONS = "prisma/migrations";
 const DATA = "prisma/made-up-data";
 const BASELINE = "0_init";
 const NAME = /^\d{14}_\w+$/;
-const LAST_WITHOUT_THE_LINES = "20261105120000_add_update_subscriber";
+const WITHOUT_THE_LINES = [BASELINE, "20261105120000_add_update_subscriber"];
 const OPENING = ["BEGIN", "SET LOCAL lock_timeout = '3s'"];
 const FORM = [...OPENING, "COMMIT"];
 const CONTROL =
@@ -129,7 +129,7 @@ function find() {
     if (index > 0 && !NAME.test(name)) throw new Refused(`${name}: not named as a migration`);
     if (!up.trim()) throw new Refused(`${name}: migration.sql is missing or empty`);
     if (index > 0 && !down.trim()) throw new Refused(`${name}: down.sql is missing or empty`);
-    if (name > LAST_WITHOUT_THE_LINES && ![up, down].every(inTheLines)) {
+    if (!WITHOUT_THE_LINES.includes(name) && ![up, down].every(inTheLines)) {
       throw new Refused(`${name}: migration.sql and down.sql must each stand in the three lines`);
     }
     const approval = read(path.join(MIGRATIONS, name, "architect-approval.txt"));
