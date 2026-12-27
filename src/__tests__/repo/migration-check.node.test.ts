@@ -50,8 +50,10 @@ function check(cwd: string, args: string[] = [], env: Record<string, string> = {
       process.execPath,
       [SCRIPT, ...args],
       { cwd, env: { NODE_ENV: "test", PATH: process.env.PATH, ...env }, timeout: 45_000 },
-      (error, stdout, stderr) =>
-        resolve({ code: error ? Number(error.code) : 0, out: stdout + stderr }),
+      (error, stdout, stderr) => {
+        const failed = typeof error?.code === "number" ? error.code : -1;
+        resolve({ code: error ? failed : 0, out: stdout + stderr });
+      },
     );
   });
 }
