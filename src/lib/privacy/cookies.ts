@@ -14,7 +14,7 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
     category: "necessary",
     party: "first",
     purpose:
-      "Identifies your authenticated session after sign-in so you don't have to verify your email on every request.",
+      "Identifies your authenticated session after sign-in so you don't have to verify your email on every request. On this site the name may begin with __Secure-.",
     duration: "14 days",
   },
   {
