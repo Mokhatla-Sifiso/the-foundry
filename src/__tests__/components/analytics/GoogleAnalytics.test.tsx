@@ -34,6 +34,8 @@ describe("GoogleAnalytics", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockPathname = "/";
+    window.history.replaceState(null, "", "/");
+    delete window.dataLayer;
   });
 
   it("renders no gtag scripts until analytics consent is granted", () => {
@@ -74,5 +76,73 @@ describe("GoogleAnalytics", () => {
     rerender(<GoogleAnalytics />);
     expect(setGaDisabledSpy).toHaveBeenCalledWith(true);
     expect(clearGaCookiesSpy).toHaveBeenCalled();
+  });
+
+  it.each(["/updates/confirm", "/updates/unsubscribe"])(
+    "stays out of %s and starts on the page that follows",
+    (path) => {
+      mockUseConsent.mockReturnValue({ record: record(true) });
+      mockPathname = path;
+      const { container, getByTestId, rerender } = render(<GoogleAnalytics />);
+      expect(container).toBeEmptyDOMElement();
+      mockPathname = "/";
+      rerender(<GoogleAnalytics />);
+      expect(getByTestId("ga-src")).toBeInTheDocument();
+      expect(getByTestId("ga-init")).toBeInTheDocument();
+      expect(gaPageViewSpy).not.toHaveBeenCalled();
+      mockPathname = path;
+      rerender(<GoogleAnalytics />);
+      expect(container).toBeEmptyDOMElement();
+      expect(gaPageViewSpy).not.toHaveBeenCalled();
+      mockPathname = "/legal/terms";
+      rerender(<GoogleAnalytics />);
+      expect(gaPageViewSpy.mock.calls).toEqual([["/legal/terms"]]);
+      expect(setGaDisabledSpy).not.toHaveBeenCalledWith(true);
+      expect(clearGaCookiesSpy).not.toHaveBeenCalled();
+    },
+  );
+
+  it("clears its cookies when consent is taken back on a launch update page", () => {
+    mockUseConsent.mockReturnValue({ record: record(true) });
+    mockPathname = "/updates/confirm";
+    const { rerender } = render(<GoogleAnalytics />);
+    mockUseConsent.mockReturnValue({ record: record(false) });
+    rerender(<GoogleAnalytics />);
+    expect(setGaDisabledSpy).toHaveBeenLastCalledWith(true);
+    expect(clearGaCookiesSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands over the path alone after a click", () => {
+    mockUseConsent.mockReturnValue({ record: record(true) });
+    const { rerender } = render(<GoogleAnalytics />);
+    window.history.replaceState(null, "", "/legal/cookies?word=x1#x2");
+    mockPathname = "/legal/cookies";
+    rerender(<GoogleAnalytics />);
+    expect(gaPageViewSpy.mock.calls).toEqual([["/legal/cookies"]]);
+  });
+
+  it.each([
+    ["https://site.example/a/b?word=x3#x4", "https://site.example/a/b"],
+    ["http://localhost/a/b?word=x3#x4", "http://localhost/a/b"],
+    ["", ""],
+  ])("starts with the origin and path of the page and of the one before: %j", (before, named) => {
+    mockUseConsent.mockReturnValue({ record: record(true) });
+    window.history.replaceState(null, "", "/legal/terms?word=x1#x2");
+    jest.spyOn(document, "referrer", "get").mockReturnValue(before);
+    const { getByTestId } = render(<GoogleAnalytics />);
+    const script = document.createElement("script");
+    script.textContent = getByTestId("ga-init").textContent;
+    document.body.append(script);
+    script.remove();
+    const sent = (window.dataLayer ?? []).map((one) => Array.from(one as ArrayLike<unknown>));
+    expect(sent.map(([word]) => word)).toEqual(["js", "config"]);
+    const [, id, settings] = sent[1];
+    expect(id).toBe("G-TEST12345");
+    expect(settings).toEqual({
+      allow_google_signals: false,
+      allow_ad_personalization_signals: false,
+      page_location: "http://localhost/legal/terms",
+      page_referrer: named,
+    });
   });
 });

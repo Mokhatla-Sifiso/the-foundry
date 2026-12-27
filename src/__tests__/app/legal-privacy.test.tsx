@@ -113,3 +113,18 @@ describe("Privacy Policy: access requests", () => {
     );
   });
 });
+
+describe("Privacy Policy: analytics", () => {
+  it("says what the usage analytics are, and that they need consent", () => {
+    const { container } = render(<PrivacyPage />);
+    const text = container.textContent ?? "";
+    expect(text).toContain(
+      "With your consent, I also collect usage analytics on this site, plus cookieless, anonymous page-load performance metrics that need no consent.",
+    );
+    expect(text).toContain(
+      "processes usage analytics, with a random ID for your browser, when you consent.",
+    );
+    expect(text).toContain("only if you accept analytics cookies: pages viewed, approximate");
+    expect(text).not.toMatch(/anonymous usage analytics|across the whole site/);
+  });
+});
