@@ -180,7 +180,8 @@ export default function PrivacyPage(): React.ReactElement {
           &ldquo;Export my data&rdquo;. The file includes the access requests sent with your
           account&apos;s email. It does not hold everything: contact messages, a launch update
           sign-up, the emails I received about your requests and requests sent under another address
-          are not in it. Email me and I will send you those.
+          are not in it. Email me and I will send you those. Cookie answers you gave while signed
+          out are not in the file either, because they are not linked to an account.
         </li>
         <li>
           <strong>Rectification</strong>, update your name, company, role, and URL by going through
@@ -192,7 +193,8 @@ export default function PrivacyPage(): React.ReactElement {
           email are deleted with it. Contact messages, a launch update sign-up, the emails I
           received about your requests and requests sent under another address do not go with it:
           email me and I will delete them. For a request sent under another address, you can also
-          sign in with that address and delete its account.
+          sign in with that address and delete its account. Cookie answers you gave while signed out
+          are not deleted with your account either, because they are not linked to it.
         </li>
         <li>
           <strong>Withdraw consent</strong>, reopen the cookie banner at any time from the footer.
