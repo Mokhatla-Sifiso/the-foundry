@@ -34,6 +34,8 @@ describe("GoogleAnalytics", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockPathname = "/";
+    window.history.replaceState(null, "", "/");
+    delete window.dataLayer;
   });
 
   it("renders no gtag scripts until analytics consent is granted", () => {
@@ -74,5 +76,90 @@ describe("GoogleAnalytics", () => {
     rerender(<GoogleAnalytics />);
     expect(setGaDisabledSpy).toHaveBeenCalledWith(true);
     expect(clearGaCookiesSpy).toHaveBeenCalled();
+  });
+
+  describe.each(["/updates/confirm", "/updates/unsubscribe"])("and %s", (path) => {
+    const visit = (first: string, accepted: boolean): ((next: string, now: boolean) => boolean) => {
+      const set = (at: string, analytics: boolean): void => {
+        mockPathname = at;
+        mockUseConsent.mockReturnValue({ record: record(analytics) });
+      };
+      set(first, accepted);
+      const { container, rerender } = render(<GoogleAnalytics />);
+      return (next, now) => {
+        set(next, now);
+        rerender(<GoogleAnalytics />);
+        return container.childElementCount > 0;
+      };
+    };
+
+    it("does not start in a document that began there, on whichever page it goes on", () => {
+      const go = visit(path, true);
+      const started = [path, "/", "/legal/cookies", path, "/"].map((next) => go(next, true));
+      expect(started).toEqual([false, false, false, false, false]);
+      expect(gaPageViewSpy).not.toHaveBeenCalled();
+      expect(setGaDisabledSpy).not.toHaveBeenCalledWith(true);
+      expect(clearGaCookiesSpy).not.toHaveBeenCalled();
+    });
+
+    it("does not start there when consent is given further on", () => {
+      const go = visit(path, false);
+      expect([go("/", false), go("/", true), go("/legal/terms", true)]).not.toContain(true);
+      expect(gaPageViewSpy).not.toHaveBeenCalled();
+    });
+
+    it.each([path, "/"])("clears its cookies when consent is taken back there, on %s", (at) => {
+      const go = visit(path, true);
+      go(at, true);
+      expect(go(at, false)).toBe(false);
+      expect(setGaDisabledSpy).toHaveBeenLastCalledWith(true);
+      expect(clearGaCookiesSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("stays out of that page alone in a document that began elsewhere", () => {
+      const go = visit("/", true);
+      expect(["/", path, "/legal/terms"].map((next) => go(next, true))).toEqual([
+        true,
+        false,
+        true,
+      ]);
+      expect(gaPageViewSpy.mock.calls).toEqual([["/legal/terms"]]);
+      expect(setGaDisabledSpy).not.toHaveBeenCalledWith(true);
+      expect(clearGaCookiesSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  it("hands over the path alone after a click", () => {
+    mockUseConsent.mockReturnValue({ record: record(true) });
+    const { rerender } = render(<GoogleAnalytics />);
+    window.history.replaceState(null, "", "/legal/cookies?word=x1#x2");
+    mockPathname = "/legal/cookies";
+    rerender(<GoogleAnalytics />);
+    expect(gaPageViewSpy.mock.calls).toEqual([["/legal/cookies"]]);
+  });
+
+  it.each([
+    ["https://site.example/a/b?word=x3#x4", "https://site.example/a/b"],
+    ["http://localhost/a/b?word=x3#x4", "http://localhost/a/b"],
+    ["", ""],
+  ])("starts with the origin and path of the page and of the one before: %j", (before, named) => {
+    mockUseConsent.mockReturnValue({ record: record(true) });
+    window.history.replaceState(null, "", "/legal/terms?word=x1#x2");
+    jest.spyOn(document, "referrer", "get").mockReturnValue(before);
+    const { getByTestId } = render(<GoogleAnalytics />);
+    const script = document.createElement("script");
+    script.textContent = getByTestId("ga-init").textContent;
+    document.body.append(script);
+    script.remove();
+    const sent = (window.dataLayer ?? []).map((one) => Array.from(one as ArrayLike<unknown>));
+    expect(sent.map(([word]) => word)).toEqual(["js", "config"]);
+    const [, id, settings] = sent[1];
+    expect(id).toBe("G-TEST12345");
+    expect(settings).toEqual({
+      allow_google_signals: false,
+      allow_ad_personalization_signals: false,
+      page_location: "http://localhost/legal/terms",
+      page_referrer: named,
+    });
   });
 });

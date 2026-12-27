@@ -1,3 +1,5 @@
+import { withoutQuery } from "./address";
+
 export const GA_MEASUREMENT_ID: string = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID ?? "";
 
 declare global {
@@ -19,7 +21,7 @@ export function gaPageView(path: string): void {
   if (typeof window === "undefined" || typeof window.gtag !== "function") return;
   window.gtag("event", "page_view", {
     page_path: path,
-    page_location: window.location.href,
+    page_location: withoutQuery(window.location.href),
     page_title: document.title,
   });
 }
