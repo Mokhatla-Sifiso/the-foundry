@@ -75,6 +75,7 @@ const DROP_OLD = 'DROP TABLE "old";';
 const DROP_INDEX = 'DROP INDEX "i";';
 const UNREAD = /cannot be read with certainty/;
 const ENDS = /write the file with plain line ends/;
+const PLAIN_ROWS = /rows file may hold no/;
 const column = (rest: string): string => `ALTER TABLE "thing" ADD COLUMN "a" ${rest};`;
 const moved = (change: string): string =>
   `CREATE TABLE "old" AS WITH moved AS (${change} WHERE "note" <> 'n' RETURNING "id") SELECT * FROM moved;`;
@@ -107,11 +108,47 @@ const HELD: [string, Change, RegExp][] = [
       down: "DROP TABLE a$x$; DROP TABLE b$x$;",
       rows: "INSERT INTO a$x$ VALUES ('1'); INSERT INTO b$x$ VALUES ('1');",
     },
-    UNREAD,
+    PLAIN_ROWS,
   ],
   [
     "made-up rows that delete",
     { up: ADD, down: DROP, rows: 'DELETE FROM "thing";' },
+    /only INSERT INTO/,
+  ],
+  [
+    "a DELETE between two columns with a dollar sign",
+    {
+      up: `ALTER TABLE "thing" ADD a$x$ TEXT; DELETE FROM "thing" WHERE "note" <> 'n'; ALTER TABLE "thing" ADD b$x$ TEXT;`,
+      down: 'ALTER TABLE "thing" DROP a$x$, DROP b$x$;',
+    },
+    UNREAD,
+  ],
+  [
+    "made-up rows that hide a DELETE behind an alias",
+    {
+      up: ADD,
+      down: DROP,
+      rows: `INSERT INTO "thing" AS a$x$ VALUES ('2'); DELETE FROM "thing"; INSERT INTO "thing" AS b$x$ VALUES ('3');`,
+    },
+    PLAIN_ROWS,
+  ],
+  [
+    "a sign inside quotes in a made-up row",
+    { up: ADD, down: DROP, rows: `INSERT INTO "thing" VALUES ('2', '$');` },
+    PLAIN_ROWS,
+  ],
+  [
+    "a made-up row that changes an earlier one",
+    {
+      up: ADD,
+      down: DROP,
+      rows: `INSERT INTO "thing" ("id") VALUES ('one') ON CONFLICT ("id") DO UPDATE SET "note" = 'x';`,
+    },
+    /only INSERT INTO/,
+  ],
+  [
+    "made-up rows that are selected",
+    { up: ADD, down: DROP, rows: `INSERT INTO "thing" SELECT '2', NULL;` },
     /only INSERT INTO/,
   ],
   ["a dollar sign in quotes", { up: column("TEXT DEFAULT '$'"), down: DROP }, UNREAD],
@@ -174,7 +211,7 @@ const EVERY_FORM: Change = {
   down: `${DROP_INDEX} ${DROP_OLD}
     ALTER TABLE "thing" DROP "a", DROP "b", DROP "c", DROP "d", DROP "e", DROP "f";
     DROP TYPE "kind";`,
-  rows: `INSERT INTO "old" VALUES ('one');`,
+  rows: `insert into "old" ("id") values ('one'); INSERT INTO "thing" VALUES ('2', 'a, (b); c'), ('3', NULL);`,
 };
 
 const REFUSED: [string, Change[], RegExp][] = [
