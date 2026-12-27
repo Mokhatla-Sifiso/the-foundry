@@ -25,7 +25,7 @@ export function Approved({ account, onSignOut, onDeleted }: ApprovedProps): Reac
     if (
       typeof window !== "undefined" &&
       !window.confirm(
-        "Delete your account? This can't be undone. Access requests you sent are not deleted with it: to have them deleted, email the address in the Privacy Policy. You'll need to request access again to download the CV.",
+        "Delete your account? This can't be undone. The access requests sent with this email are deleted with it, including any still waiting for an answer. Not deleted: my emails about them, requests sent under another address, contact messages and a launch update sign-up. To have those deleted, write to the address in the Privacy Policy. You'll need to request access again to download the CV.",
       )
     ) {
       return;
@@ -89,7 +89,8 @@ export function Approved({ account, onSignOut, onDeleted }: ApprovedProps): Reac
           delete it entirely.
         </p>
         <p>
-          The buttons below do not yet cover everything, such as access requests: for the rest,
+          The buttons below cover your account and the access requests sent with this email. They do
+          not cover everything, such as contact messages or a launch update sign-up: for the rest,
           email the address in the Privacy Policy.
         </p>
         <div className="privacy-tools-actions">
