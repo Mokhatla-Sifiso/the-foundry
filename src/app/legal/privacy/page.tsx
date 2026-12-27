@@ -21,8 +21,8 @@ export default function PrivacyPage(): React.ReactElement {
       <h2>What I collect, and why</h2>
       <p>
         Most of what I collect powers the recruiter verification flow on <code>/recruiter</code>.
-        With your consent, I also collect anonymous usage analytics across the whole site, plus
-        cookieless, anonymous page-load performance metrics that need no consent.
+        With your consent, I also collect usage analytics on this site, plus cookieless, anonymous
+        page-load performance metrics that need no consent.
       </p>
       <ul>
         <li>
@@ -125,7 +125,8 @@ export default function PrivacyPage(): React.ReactElement {
         </li>
         <li>
           <strong>Google</strong> (Google Analytics, Google Ireland Ltd / Google LLC), processes
-          anonymous usage analytics when you consent. This data is transferred to the United States.
+          usage analytics, with a random ID for your browser, when you consent. This data is
+          transferred to the United States.
         </li>
       </ul>
       <p>
