@@ -135,6 +135,7 @@ function contrast(el: Element, on: Element = el): number {
 }
 type Page<Held = React.ReactNode> = React.ReactElement<{ children: Held }>;
 const THEMES = ["light", "dark"];
+const WIDTHS = [320, 390, 1440];
 const layout = async (page: React.ReactElement): Promise<void> => {
   const root = await RootLayout({ children: page });
   const [, body] = (root as Page<Page[]>).props.children;
@@ -156,7 +157,7 @@ const rings = (el: Element): string[] =>
 describe("The style sheet of every page", () => {
   it.each(THEMES)("shows the cookie button readable and 44 high or more, %s", async (theme) => {
     await layout(<main />);
-    for (const wide of [320, 390, 1440]) {
+    for (const wide of WIDTHS) {
       open(EVERY_PAGE, theme, wide);
       const [button, ...more] = ways();
       expect(more).toEqual([]);
@@ -171,10 +172,12 @@ describe("The style sheet of every page", () => {
 
   it.each(THEMES)("shows one cookie button where the page has its footer, %s", async (theme) => {
     await layout(<Footer />);
-    open(EVERY_PAGE, theme);
-    expect(ways().map((button) => [Boolean(button.closest(".foot")), seen(button)])).toEqual([
-      [true, true],
-      [false, false],
-    ]);
+    for (const wide of WIDTHS) {
+      open(EVERY_PAGE, theme, wide);
+      expect(ways().map((button) => [Boolean(button.closest(".foot")), seen(button)])).toEqual([
+        [true, true],
+        [false, false],
+      ]);
+    }
   });
 });
