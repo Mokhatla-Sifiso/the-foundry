@@ -108,7 +108,11 @@ stand(resolve("src/lib/db.ts"), {
     noted = [];
     if (at.startsWith("/")) {
       const { GET, POST } = require(resolve("src/app", at.slice(1), "route.ts"));
-      const request = new Request("http://localhost:3000" + at, { method: "POST", body: text });
+      const request = new Request("http://localhost:3000" + at, {
+        method: "POST",
+        body: text,
+        headers: origin ? { origin, host: "localhost:3000" } : {},
+      });
       const answer = await (POST ? POST(request) : GET());
       answers.push([answer.status, await answer.json()]);
     } else {
