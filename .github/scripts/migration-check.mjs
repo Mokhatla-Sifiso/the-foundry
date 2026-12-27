@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
@@ -6,6 +7,13 @@ const MIGRATIONS = "prisma/migrations";
 const DATA = "prisma/made-up-data";
 const BASELINE = "0_init";
 const NAME = /^\d{14}_\w+$/;
+const LAST_WITHOUT_THE_LINES = "20261105120000_add_update_subscriber";
+const OPENING = ["BEGIN", "SET LOCAL lock_timeout = '3s'"];
+const FORM = [...OPENING, "COMMIT"];
+const CONTROL =
+  /^((BEGIN|START|COMMIT|END|ROLLBACK|ABORT|SAVEPOINT|RELEASE)\b|SET\b.*lock_timeout)/i;
+const ADDS = /^(CREATE (TYPE|TABLE|(UNIQUE )?INDEX)\b|ALTER TYPE [\w.]+ ADD VALUE\b)/i;
+const BRACKETS = /[([][^()[\]]*[)\]]/g;
 const TOKEN =
   /--[^\n]*|\/\*[\s\S]*?\*\/|\b[eE]'(?:\\[\s\S]|''|[^'\\])*'|'(?:''|[^'])*'|"(?:""|[^"])*"|\$([A-Za-z_]\w*|)\$[\s\S]*?\$\1\$|;|[\s\S]/g;
 const STRUCTURE = `
@@ -22,10 +30,10 @@ const STRUCTURE = `
     LEFT JOIN pg_attrdef d ON d.adrelid = t.oid AND d.adnum = a.attnum
   WHERE t.relkind <> 'i'
   UNION ALL
-  SELECT 'index', indexname, indexdef FROM pg_indexes WHERE schemaname = 'public'
+  SELECT 'index', tablename || '.' || indexname, indexdef FROM pg_indexes WHERE schemaname = 'public'
   UNION ALL
   SELECT 'constraint', t.relname || '.' || k.conname, pg_get_constraintdef(k.oid)
-  FROM pg_constraint k JOIN t ON t.oid = k.conrelid
+  FROM pg_constraint k JOIN t ON t.oid = k.conrelid WHERE k.contype <> 'n'
   UNION ALL
   SELECT 'value', y.typname || '.' || e.enumlabel,
     (rank() OVER (PARTITION BY y.oid ORDER BY e.enumsortorder))::text
@@ -52,6 +60,62 @@ function statements(text) {
   return found.map((statement) => statement.trim()).filter(Boolean);
 }
 
+function inTheLines(text) {
+  const all = statements(text);
+  const inside = all.slice(OPENING.length, -1);
+  const opened = OPENING.every((line, index) => all[index] === line);
+  return opened && all.at(-1) === "COMMIT" && !inside.some((statement) => CONTROL.test(statement));
+}
+
+function onlyAdds(statement) {
+  const quoted = /^(["'$]|[eE]')./s;
+  const tokens = [...statement.matchAll(TOKEN)].map(([token]) => token);
+  let bare = oneLine(tokens.map((token) => (quoted.test(token) ? "x" : token)).join(""));
+  while (bare.match(BRACKETS)) bare = bare.replace(BRACKETS, "");
+  const table = /^ALTER TABLE (?:IF EXISTS )?(?:ONLY )?[\w.]+ (.*)$/i.exec(bare);
+  const adding = (action) => /^ADD (COLUMN|CONSTRAINT) /i.test(action.trim());
+  return ADDS.test(bare) || Boolean(table?.[1].split(",").every(adding));
+}
+
+function judge(shape, after) {
+  const found = [];
+  for (const [key, def] of shape) {
+    if (!after.has(key)) found.push(`gone: ${key}`);
+    else if (key.startsWith("column ") && after.get(key) !== def) found.push(`changed: ${key}`);
+  }
+  for (const [key, def] of after) {
+    const [, kind, name, table] = /^(\w+) (([^.]*).*)$/s.exec(key);
+    if (shape.has(key) || !shape.has(`table ${table}`)) continue;
+    const required = / required\b/.test(def) && !/ default /.test(def);
+    if (kind === "column" && required) found.push(`new, required without a default: ${name}`);
+    if (kind === "constraint") found.push(`new constraint on an existing table: ${name}`);
+    if (kind === "index" && def.startsWith("CREATE UNIQUE")) {
+      found.push(`new unique index on an existing table: ${name}`);
+    }
+  }
+  return found;
+}
+
+function rowsLost(data, now) {
+  const found = [];
+  for (const [table, rows] of data) {
+    const there = now.get(table);
+    if (!there) continue;
+    const columns = Object.keys(JSON.parse(rows[0])).filter(
+      (column) => there.length && column in JSON.parse(there[0]),
+    );
+    const pick = (row) => JSON.stringify(columns.map((column) => JSON.parse(row)[column]));
+    const left = there.map(pick);
+    const kept = rows.every((row) => {
+      const at = left.indexOf(pick(row));
+      if (at >= 0) left.splice(at, 1);
+      return at >= 0;
+    });
+    if (!kept) found.push(`rows of ${table} are gone or changed`);
+  }
+  return found;
+}
+
 function find() {
   const entries = existsSync(MIGRATIONS) ? readdirSync(MIGRATIONS, { withFileTypes: true }) : [];
   const names = entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
@@ -65,7 +129,11 @@ function find() {
     if (index > 0 && !NAME.test(name)) throw new Refused(`${name}: not named as a migration`);
     if (!up.trim()) throw new Refused(`${name}: migration.sql is missing or empty`);
     if (index > 0 && !down.trim()) throw new Refused(`${name}: down.sql is missing or empty`);
-    return { name, up, down, rows: read(path.join(DATA, `${name}.sql`)) };
+    if (name > LAST_WITHOUT_THE_LINES && ![up, down].every(inTheLines)) {
+      throw new Refused(`${name}: migration.sql and down.sql must each stand in the three lines`);
+    }
+    const approval = read(path.join(MIGRATIONS, name, "architect-approval.txt"));
+    return { name, up, down, approval, rows: read(path.join(DATA, `${name}.sql`)) };
   });
 }
 
@@ -123,16 +191,29 @@ function everyTableHasARow(name, data) {
   if (bare.length) throw new Refused(`${name}: no made-up row: ${bare.join(", ")}`);
 }
 
-async function oneAtATime(db, migrations) {
+async function oneAtATime(db, migrations, forLive) {
   const [baseline, ...later] = migrations;
   await send(db, baseline.name, baseline.up);
   await send(db, baseline.name, baseline.rows);
   console.log(`${baseline.name}: passed`);
-  for (const { name, up, down, rows } of later) {
+  let refused = false;
+  for (const { name, up, down, rows, approval } of later) {
     const shape = await structure(db);
     const data = await contents(db, shape);
     everyTableHasARow(name, data);
     await send(db, name, up);
+    const after = await structure(db);
+    const flags = [
+      ...judge(shape, after),
+      ...rowsLost(data, await contents(db, after)),
+      ...statements(up)
+        .filter((statement) => !FORM.includes(statement) && !onlyAdds(statement))
+        .map((statement) => `not on the list: ${oneLine(statement).slice(0, 80)}`),
+    ];
+    if (!flags.length && approval) throw new Refused(`${name}: an approval is not needed here`);
+    const text = createHash("sha256").update(up).digest("hex");
+    const approved = !forLive && approval.trimEnd() === `Architect approval: ${text}`;
+    const held = flags.length > 0 && !approved;
     await send(db, name, down);
     const back = await structure(db);
     const wrong = [
@@ -142,33 +223,38 @@ async function oneAtATime(db, migrations) {
     if (wrong.length) throw new Refused(`${name}: down.sql does not restore ${wrong.join(", ")}`);
     await send(db, name, up);
     await send(db, name, rows);
-    console.log(`${name}: passed`);
+    console.log(`${name}: ${held ? flags.join("; ") : "passed"}`);
+    refused ||= held;
   }
   const shape = await structure(db);
   everyTableHasARow(migrations.at(-1).name, await contents(db, shape));
-  return shape;
+  return { shape, refused };
 }
 
-async function check() {
+async function check(forLive) {
   const migrations = find();
   const first = await emptyDatabase();
   const second = await emptyDatabase();
   try {
     const wanted = await straight(first, migrations);
-    const differs = differences(wanted, await oneAtATime(second, migrations));
+    const { shape, refused } = await oneAtATime(second, migrations, forLive);
+    const differs = differences(wanted, shape);
     if (differs.length) throw new Refused(`the structure differs with rows: ${differs.join(", ")}`);
+    return !refused;
   } finally {
     await first.end();
     await second.end();
   }
 }
 
-if (process.argv.length > 2) {
-  console.error("Use: node .github/scripts/migration-check.mjs");
+const args = process.argv.slice(2);
+if (args.some((arg) => arg !== "--for-live")) {
+  console.error("Use: node .github/scripts/migration-check.mjs [--for-live]");
   process.exitCode = 2;
 } else {
   try {
-    await check();
+    const passed = await check(args.length > 0);
+    process.exitCode = passed ? 0 : 1;
   } catch (error) {
     console.error(error instanceof Refused ? error.message : error);
     process.exitCode = 1;
