@@ -72,10 +72,9 @@ describe("Privacy Policy: consent records", () => {
     expect(text).toContain(
       "An account is kept until you delete it or ask me to delete it. Its sign-ins and the consent records linked to it go with it. Consent records that are not linked to an account are kept with no end date. None of these is deleted by age.",
     );
-    expect(text).toContain("user-agent of the device that signed in");
-    expect(text).toContain("Legitimate interest (Art. 6(1)(f)), fraud prevention, ");
+    expect(text).toContain("Legitimate interest (Art. 6(1)(f)), stopping abuse of the site, ");
     expect(text).toContain("anonymous cookieless performance monitoring (Vercel Speed Insights).");
-    for (const gone of ["udit logs", "24 months", "365 days", "anonymised"])
+    for (const gone of ["fraud", "user-agent", "udit logs", "24 months", "365 days", "anonymised"])
       expect(text).not.toContain(gone);
   });
 
@@ -94,7 +93,7 @@ describe("Privacy Policy: access requests", () => {
     `Access requests: when you ask for access through guest or executive entry, I keep your name, your email, what you asked for, your message, when you sent it, and what I decided and when. I use these to answer you. From ${ASKED}, no network address or browser details are saved with a request. Requests sent on or before ${ASKED} may still hold them; these have not yet been removed. A request stays until you ask me to delete it.`,
     "Contract / pre-contract (GDPR Art. 6(1)(b)), you give your details, at sign-up or in an access request, to take a step toward a hiring conversation or to get the access you ask for.",
     "Contact messages: when you use the contact form, your name, your email, what it is about and your message are emailed to me. The site does not save them in its database. I keep the email until I delete it; ask me and I will. Sending one counts attempts by network address for a short time, to stop abuse.",
-    "Legitimate interest (Art. 6(1)(f)), fraud prevention, answering the messages you send me, and anonymous cookieless performance monitoring (Vercel Speed Insights).",
+    "Legitimate interest (Art. 6(1)(f)), stopping abuse of the site, answering the messages you send me, and anonymous cookieless performance monitoring (Vercel Speed Insights).",
     "Neon (Postgres database), stores user records, access requests and consent logs.",
     "My database is kept by Neon. The site's own code runs on Vercel in Washington, D.C., United States, and traffic may pass through Vercel's network in other places.",
     "Resend, delivers the one-time verification code, the emails about access requests, your contact form message, and the launch update confirmation and announcement.",
@@ -111,5 +110,30 @@ describe("Privacy Policy: access requests", () => {
     expect(container.textContent).not.toMatch(
       /everything I hold|all associated|primarily in the EU|EU region|EU-West-2/,
     );
+  });
+});
+
+describe("Privacy Policy: accounts and sign-ins", () => {
+  const words = (): string => {
+    const { container } = render(<PrivacyPage />);
+    return (container.textContent ?? "").replace(/[“”]/g, '"').replace(/’/g, "'");
+  };
+
+  it.each([
+    "Account details: when you enter the emailed code at guest, executive or recruiter entry, the site makes an account with your email address, if you have none yet, also if you go no further. It holds your name and email; recruiter sign-up adds your company, the role you're hiring for and a company website / LinkedIn URL.",
+    "Sign-ins: each time you enter a code, at any entry, I keep when that sign-in started and when it runs out, so that you stay signed in. From ",
+    'Guest and executive entry make an account too: to delete it with its sign-ins, open /recruiter, sign in with the same email and use "Delete my account".',
+    "For each sign-in the file gives when it started and, where an older one still holds them, the network address and browser details. It does not give when it was renewed or runs out.",
+  ])("says: %s", (sentence) => {
+    expect(words()).toContain(sentence);
+  });
+
+  it("names one day from which a new sign-in keeps no address and no browser", () => {
+    const [, day, before] =
+      /From (\d+ \w+ \d{4}), no network address or browser details are kept with a new sign-in\. Sign-ins made on or before (\d+ \w+ \d{4}) may still hold them; these have not yet been removed\./.exec(
+        words(),
+      ) ?? [];
+    expect(before).toBe(day);
+    expect(Date.parse(`${day} UTC`)).toBeGreaterThanOrEqual(Date.UTC(2026, 11, 27));
   });
 });
