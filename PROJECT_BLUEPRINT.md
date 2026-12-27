@@ -718,6 +718,9 @@ Useful: `npm run typecheck`, `npm run test`, `npm run test:coverage`, `npm run l
     "@neondatabase/serverless": "^1.1.0",
     "@prisma/adapter-neon": "^7.8.0",
     "@prisma/client": "^7.8.0",
+    "@upstash/ratelimit": "^2.0.8",
+    "@upstash/redis": "^1.38.0",
+    "@vercel/speed-insights": "^2.0.0",
     "better-auth": "1.7.30",
     "framer-motion": "^12.40.0",
     "lenis": "^1.3.23",
@@ -729,6 +732,7 @@ Useful: `npm run typecheck`, `npm run test`, `npm run test:coverage`, `npm run l
     "simple-icons": "^16.24.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.4.1",
     "@tailwindcss/postcss": "^4",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/jest-dom": "^6.9.1",

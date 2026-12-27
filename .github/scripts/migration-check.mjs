@@ -118,6 +118,11 @@ async function straight(db, migrations) {
   return structure(db);
 }
 
+function everyTableHasARow(name, data) {
+  const bare = [...data].filter(([, found]) => found.length === 0).map(([table]) => table);
+  if (bare.length) throw new Refused(`${name}: no made-up row: ${bare.join(", ")}`);
+}
+
 async function oneAtATime(db, migrations) {
   const [baseline, ...later] = migrations;
   await send(db, baseline.name, baseline.up);
@@ -126,8 +131,7 @@ async function oneAtATime(db, migrations) {
   for (const { name, up, down, rows } of later) {
     const shape = await structure(db);
     const data = await contents(db, shape);
-    const bare = [...data].filter(([, found]) => found.length === 0).map(([table]) => table);
-    if (bare.length) throw new Refused(`${name}: no made-up row: ${bare.join(", ")}`);
+    everyTableHasARow(name, data);
     await send(db, name, up);
     await send(db, name, down);
     const back = await structure(db);
@@ -140,7 +144,9 @@ async function oneAtATime(db, migrations) {
     await send(db, name, rows);
     console.log(`${name}: passed`);
   }
-  return structure(db);
+  const shape = await structure(db);
+  everyTableHasARow(migrations.at(-1).name, await contents(db, shape));
+  return shape;
 }
 
 async function check() {
