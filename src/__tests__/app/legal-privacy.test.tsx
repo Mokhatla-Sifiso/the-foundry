@@ -95,7 +95,8 @@ describe("Privacy Policy: access requests", () => {
     "Contract / pre-contract (GDPR Art. 6(1)(b)), you give your details, at sign-up or in an access request, to take a step toward a hiring conversation or to get the access you ask for.",
     "Contact messages: when you use the contact form, your name, your email, what it is about and your message are emailed to me. The site does not save them in its database. I keep the email until I delete it; ask me and I will. Sending one counts attempts by network address for a short time, to stop abuse.",
     "Legitimate interest (Art. 6(1)(f)), fraud prevention, answering the messages you send me, and anonymous cookieless performance monitoring (Vercel Speed Insights).",
-    "), stores user records, access requests and consent logs.",
+    "Neon (Postgres database), stores user records, access requests and consent logs.",
+    "My database is kept by Neon. The site's own code runs on Vercel in Washington, D.C., United States, and traffic may pass through Vercel's network in other places.",
     "Resend, delivers the one-time verification code, the emails about access requests, your contact form message, and the launch update confirmation and announcement.",
     'Access, export your account data as JSON via /recruiter → "Export my data". That file does not hold everything: access requests, contact messages and a launch update sign-up are not in it, and older records may hold details it leaves out. Email me and I will send you the rest.',
     'Erasure, delete your account and the profile data with it via /recruiter → "Delete my account". Access requests, contact messages and a launch update sign-up do not go with it: email me and I will delete them.',
@@ -108,7 +109,7 @@ describe("Privacy Policy: access requests", () => {
   it("does not say that the export or the deletion is of everything, or where data is", () => {
     const { container } = render(<PrivacyPage />);
     expect(container.textContent).not.toMatch(
-      /everything I hold|all associated|primarily in the EU|EU region/,
+      /everything I hold|all associated|primarily in the EU|EU region|EU-West-2/,
     );
   });
 });
