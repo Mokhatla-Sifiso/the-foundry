@@ -56,6 +56,11 @@ const OTHER: Origin = ["another website", "https://other.example"];
 const OPAQUE: Origin = ["the origin null", "null"];
 const OWN: Origin = ["the site's own origin", SITE];
 const UNNAMED: Origin = ["no origin", null];
+const BEHIND: [...Origin, string] = [
+  "the site's own origin behind the host's own address",
+  SITE,
+  "inner.invalid",
+];
 const PERSON = JSON.stringify({
   email: "ada@firm.invalid",
   otp: "123456",
@@ -84,10 +89,13 @@ const REVIEWS: [at: string, post: Post, review: jest.Mock][] = [
 const ASKED = [rateLimit, isWhitelisted, ...Object.values(auth.api), ...Object.values(db)].flatMap(
   (asked) => (typeof asked === "function" ? [asked] : Object.values(asked as object)),
 );
-const send = (at: string, origin: string | null, body: BodyInit): Request =>
+const send = (at: string, origin: string | null, body: BodyInit, inner = ""): Request =>
   new Request(SITE + at, {
     method: "POST",
-    headers: { host: "mzwakhe.dev", ...(origin === null ? {} : { origin }) },
+    headers: {
+      ...(inner ? { host: inner, "x-forwarded-host": "mzwakhe.dev" } : { host: "mzwakhe.dev" }),
+      ...(origin === null ? {} : { origin }),
+    },
     body,
   });
 
@@ -103,8 +111,8 @@ describe.each(ADDRESSES)("%s", (at, post, asks) => {
     for (const asked of ASKED) expect(asked).not.toHaveBeenCalled();
   });
 
-  it.each([OWN, UNNAMED])("answers %s", async (_name, origin) => {
-    const answer = await post(send(at, origin, PERSON));
+  it.each([[...OWN, ""], [...UNNAMED, ""], BEHIND])("answers %s", async (_name, origin, inner) => {
+    const answer = await post(send(at, origin, PERSON, inner));
     expect(answer.status).toBe(200);
     expect(auth.api[asks]).toHaveBeenCalledTimes(1);
   });
