@@ -3,6 +3,7 @@ import PrivacyPage from "@/app/legal/privacy/page";
 import { PRIVACY_POLICY_VERSION } from "@/lib/privacy/policy";
 
 const SINCE = "27 December 2026";
+const ASKED = "27 December 2026";
 const [, NAMED = "", NUMBER] = /^(\d{4}-\d{2}-\d{2})\.v(\d+)$/.exec(PRIVACY_POLICY_VERSION) ?? [];
 const DAY = new Date(`${NAMED}T00:00:00Z`).toLocaleDateString("en-GB", {
   day: "numeric",
@@ -49,8 +50,8 @@ describe("Privacy Policy: the attempt counters", () => {
 });
 
 describe("Privacy Policy: consent records", () => {
-  it("carries a version from the sixth on, named for a day from 27 December 2026 on", () => {
-    expect([Number(NUMBER) >= 6, NAMED >= "2026-12-27"]).toEqual([true, true]);
+  it("carries a version from the seventh on, named for a day from 27 December 2026 on", () => {
+    expect([Number(NUMBER) >= 7, NAMED >= "2026-12-27"]).toEqual([true, true]);
   });
 
   it("says what a consent record holds, and what one saved earlier may still hold", () => {
@@ -85,5 +86,24 @@ describe("Privacy Policy: consent records", () => {
       "When this policy changes materially, the version at the top of the page changes. A new version of this policy does not by itself bring back the cookie banner.",
     );
     expect(text).not.toContain("re-confirm");
+  });
+});
+
+describe("Privacy Policy: access requests", () => {
+  it.each([
+    `Access requests: when you ask for access through guest or executive entry, I keep your name, your email, what you asked for, your message, when you sent it, and what I decided and when. I use these to answer you. From ${ASKED}, no network address or browser details are saved with a request. Requests sent on or before ${ASKED} may still hold them; these have not yet been removed. A request stays until you ask me to delete it.`,
+    "Contract / pre-contract (GDPR Art. 6(1)(b)), you give your details, at sign-up or in an access request, to take a step toward a hiring conversation or to get the access you ask for.",
+    "Neon (Postgres database, EU-West-2), stores user records, access requests and consent logs.",
+    "Resend, delivers the one-time verification code, the emails about access requests, and the launch update confirmation and announcement.",
+    'Access, export your account data as JSON via /recruiter → "Export my data". That file does not hold everything: access requests are not in it, and older records may hold details it leaves out. Email me and I will send you the rest.',
+    'Erasure, delete your account and the profile data with it via /recruiter → "Delete my account". Access requests do not go with it: email me and I will delete them.',
+  ])("says: %s", (words) => {
+    const { container } = render(<PrivacyPage />);
+    expect((container.textContent ?? "").replace(/[“”]/g, '"')).toContain(words);
+  });
+
+  it("no longer says that the export or the deletion is of everything", () => {
+    const { container } = render(<PrivacyPage />);
+    expect(container.textContent).not.toMatch(/everything I hold|all associated/);
   });
 });
