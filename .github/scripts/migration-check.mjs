@@ -27,6 +27,7 @@ const FORMS = [
   `alter type ${WORD} add value '`,
   `alter table ${WORD} (?:${COLUMN}|${KEY})(?: ?, ?(?:${COLUMN}|${KEY}))*`,
 ].map((form) => new RegExp(`^${form}$`, "i"));
+const ROW_FORM = new RegExp(`^insert into ${WORD} ?(?:# ?)?values ?#(?: ?, ?#)*$`, "i");
 const UNREADABLE = /[$\\]|\/\*/;
 const GROUP = /\([^()]*\)/g;
 const TOKEN =
@@ -82,7 +83,7 @@ function inTheLines(text) {
   return opened && all.at(-1) === "COMMIT" && !inside.some((statement) => CONTROL.test(statement));
 }
 
-function listed(statement) {
+function shapes(statement) {
   const tokens = [...statement.matchAll(TOKEN)].map(([token]) => {
     if (token.startsWith("'")) return "'";
     if (token.startsWith('"')) return /^"\w+"$/.test(token) ? token.slice(1, -1) : "quoted";
@@ -91,6 +92,11 @@ function listed(statement) {
   const bare = tokens.join("").replace(/[ \t\n\f]+/g, " ");
   let flat = bare;
   while (flat.match(GROUP)) flat = flat.replace(GROUP, "#");
+  return { bare, flat };
+}
+
+function listed(statement) {
+  const { bare, flat } = shapes(statement);
   return FORMS.some((form) => form.test(/^create table /i.test(bare) ? flat : bare));
 }
 
@@ -154,8 +160,11 @@ function find() {
     }
     const approval = read(path.join(MIGRATIONS, name, "architect-approval.txt"));
     const rows = read(path.join(DATA, `${name}.sql`));
-    if (!statements(rows).every((statement) => /^INSERT INTO\b/i.test(statement))) {
-      throw new Refused(`${name}: made-up rows may only INSERT INTO`);
+    if (rows.includes("\r") || UNREADABLE.test(rows)) {
+      throw new Refused(`${name}: a made-up rows file may hold no carriage return, $, \\ or /*`);
+    }
+    if (!statements(rows).every((statement) => ROW_FORM.test(shapes(statement).flat))) {
+      throw new Refused(`${name}: made-up rows may only INSERT INTO a table VALUES (...)`);
     }
     return { name, up, down, approval, rows };
   });
