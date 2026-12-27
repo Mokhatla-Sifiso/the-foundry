@@ -389,11 +389,13 @@ describe("transport error handling", () => {
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("boom"));
   });
 
-  it("production: rethrows the Resend error message", async () => {
+  it("production: raises an error of its own, without the Resend error message", async () => {
     mockSend.mockResolvedValue({ data: null, error: { message: "boom" } });
     (process.env as Record<string, string>).NODE_ENV = "production";
     const mod = await loadModule();
-    await expect(mod.sendGuestReceipt("jordan@acme.co", "Jordan")).rejects.toThrow("boom");
+    const raised = mod.sendGuestReceipt("jordan@acme.co", "Jordan");
+    await expect(raised).rejects.toThrow(Error);
+    await expect(raised).rejects.not.toThrow("boom");
   });
 });
 

@@ -114,11 +114,13 @@ describe("transport error handling", () => {
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("555000"));
   });
 
-  it("production: rethrows the Resend error message", async () => {
+  it("production: raises an error of its own, without the Resend error message", async () => {
     mockSend.mockResolvedValue({ data: null, error: { message: "rejected" } });
     (process.env as Record<string, string>).NODE_ENV = "production";
     const mod = await loadModule();
-    await expect(mod.sendOtpEmail("jordan@acme.co", "555000")).rejects.toThrow("rejected");
+    const raised = mod.sendOtpEmail("jordan@acme.co", "555000");
+    await expect(raised).rejects.toThrow(Error);
+    await expect(raised).rejects.not.toThrow("rejected");
   });
 });
 
