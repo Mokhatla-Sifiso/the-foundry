@@ -18,11 +18,13 @@ export async function DELETE(): Promise<Response> {
         { status: 403 },
       );
     }
-    const hdrs = await headers();
+    await db.$transaction([
+      db.accessRequest.deleteMany({ where: { email: ctx.email } }),
+      db.user.delete({ where: { id: ctx.userId } }),
+    ]);
     try {
-      await auth.api.signOut({ headers: hdrs });
+      await auth.api.signOut({ headers: await headers() });
     } catch {}
-    await db.user.delete({ where: { id: ctx.userId } });
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("[recruiter/account] delete failed", err);
