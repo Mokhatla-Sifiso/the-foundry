@@ -133,6 +133,48 @@ describe("rate-limit", () => {
     });
   });
 
+  describe("rateLimit: what the store's package is given", () => {
+    const LIMITS = {
+      "otp-send": 5,
+      "otp-verify": 10,
+      "cv-download": 30,
+      "access-request": 8,
+      contact: 4,
+      "updates-subscribe": 5,
+      "updates-confirm": 10,
+      "privacy-consent": 30,
+    } as const;
+    const KINDS = Object.keys(LIMITS) as (keyof typeof LIMITS)[];
+
+    beforeEach(() => {
+      process.env.UPSTASH_REDIS_REST_URL = "https://example.upstash.io";
+      process.env.UPSTASH_REDIS_REST_TOKEN = "token-abc";
+    });
+
+    it.each(KINDS)("gives %s its limit, its prefix and no memory of its own", async (kind) => {
+      const { ratelimitCtor } = mockUpstash(async () => ({ success: true }));
+      const { rateLimit } = await import("@/lib/rate-limit");
+      await rateLimit(kind, "1.2.3.4");
+      expect(ratelimitCtor.slidingWindow.mock.calls).toEqual([[LIMITS[kind], "10 m"]]);
+      expect(ratelimitCtor.mock.calls).toEqual([
+        [expect.objectContaining({ prefix: `rl:${kind}`, ephemeralCache: false })],
+      ]);
+    });
+
+    it.each(KINDS)(
+      "asks the store again for a refused %s check, and refuses again",
+      async (kind) => {
+        const evalsha = jest.fn(async () => [-1, LIMITS[kind]]);
+        jest.doMock("@upstash/redis", () => ({ Redis: jest.fn(() => ({ evalsha })) }));
+        jest.dontMock("@upstash/ratelimit");
+        const { rateLimit } = await import("@/lib/rate-limit");
+        await expect(rateLimit(kind, "1.2.3.4")).resolves.toBe(false);
+        await expect(rateLimit(kind, "1.2.3.4")).resolves.toBe(false);
+        expect(evalsha).toHaveBeenCalledTimes(2);
+      },
+    );
+  });
+
   describe("clientIp", () => {
     it("uses the first entry of a multi-value x-forwarded-for header", async () => {
       mockUpstash(async () => ({ success: true }));
