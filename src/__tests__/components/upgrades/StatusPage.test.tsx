@@ -1,6 +1,7 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { useEffect } from "react";
 import { StatusPage } from "@/components/upgrades/StatusPage";
+import { DATA_CONTROLLER } from "@/lib/privacy/policy";
 import { confirmView, unsubscribeView } from "@/lib/updates/pages";
 
 jest.mock("@/hooks/useTapeScene", () => ({
@@ -39,6 +40,16 @@ describe("StatusPage", () => {
       "/upgrades",
     );
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("writes to the contact address from a link that does not work, and still leads home", () => {
+    const { container } = render(<StatusPage view={unsubscribeView({ token: "half-a-code" })} />);
+    expect(screen.getByRole("link", { name: "Email me" })).toHaveAttribute(
+      "href",
+      `mailto:${DATA_CONTROLLER.email}?subject=Unsubscribe%20me`,
+    );
+    expect(within(screen.getByRole("banner")).getByRole("link")).toHaveAttribute("href", "/");
+    expect(container.innerHTML).not.toContain("half-a-code");
   });
 
   it("hides the tape from assistive technology", () => {
