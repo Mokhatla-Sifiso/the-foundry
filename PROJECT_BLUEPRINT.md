@@ -4676,8 +4676,12 @@ type OtpProps = Readonly<{
   onVerify: (entered: string) => void;
   error?: string;
   onResend: () => void;
+  signIn?: Readonly<{
+    onDifferentEmail: () => void;
+    onRequestAccess: () => void;
+  }>;
 }>;
-export function Otp({ email, onVerify, error, onResend }: OtpProps): React.ReactElement {
+export function Otp({ email, onVerify, error, onResend, signIn }: OtpProps): React.ReactElement {
   const [digits, setDigits] = useState<string[]>(() => Array(OTP_LENGTH).fill(""));
   const refs = useRef<Array<HTMLInputElement | null>>([]);
   useEffect(() => {
@@ -4720,12 +4724,34 @@ export function Otp({ email, onVerify, error, onResend }: OtpProps): React.React
   const joined = digits.join("");
   const allFilled = joined.length === OTP_LENGTH;
   const handleVerify = (): void => onVerify(joined);
+  const resend = (
+    <a
+      role="button"
+      tabIndex={0}
+      onClick={onResend}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") onResend();
+      }}
+      style={{ color: "var(--candy)", fontWeight: 700 }}
+    >
+      Resend
+    </a>
+  );
   return (
     <>
       <Dots step={1} />
       <h1 className="t">Check your inbox</h1>
       <p className="sub">
-        Enter the 6-digit code sent to <b>{email}</b> to confirm it&apos;s yours.
+        {signIn ? (
+          <>
+            If <b>{email}</b> has access, you should get a 6-digit code within a minute. Enter it
+            below.
+          </>
+        ) : (
+          <>
+            Enter the 6-digit code sent to <b>{email}</b> to confirm it&apos;s yours.
+          </>
+        )}
       </p>
 
       <div className="otp" aria-label="Verification code">
@@ -4765,22 +4791,29 @@ export function Otp({ email, onVerify, error, onResend }: OtpProps): React.React
 
       <div className="note">
         <span className="b">Heads up</span>
-        <div>
-          The code lands in your inbox within a few seconds and expires in 5 minutes. Didn&apos;t
-          get it?{" "}
-          <a
-            role="button"
-            tabIndex={0}
-            onClick={onResend}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") onResend();
-            }}
-            style={{ color: "var(--candy)", fontWeight: 700 }}
-          >
-            Resend
-          </a>
-        </div>
+        {signIn ? (
+          <div>
+            Nothing yet? Check the spelling of the address and your spam folder, then press {resend}
+            . A code expires in 5 minutes.
+          </div>
+        ) : (
+          <div>
+            The code lands in your inbox within a few seconds and expires in 5 minutes. Didn&apos;t
+            get it? {resend}
+          </div>
+        )}
       </div>
+      {signIn ? (
+        <div className="alt">
+          <button type="button" className="signout" onClick={signIn.onDifferentEmail}>
+            Use a different email
+          </button>
+          {" · "}
+          <button type="button" className="signout" onClick={signIn.onRequestAccess}>
+            Request access
+          </button>
+        </div>
+      ) : null}
     </>
   );
 }
@@ -4872,9 +4905,10 @@ type SignInProps = Readonly<{
   onBack: () => void;
   onCode: (email: string) => void;
   onNewHere: () => void;
+  initial?: string;
 }>;
-export function SignIn({ onBack, onCode, onNewHere }: SignInProps): React.ReactElement {
-  const [email, setEmail] = useState("");
+export function SignIn({ onBack, onCode, onNewHere, initial }: SignInProps): React.ReactElement {
+  const [email, setEmail] = useState(initial ?? "");
   const [error, setError] = useState<string | undefined>();
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>): void => {
     e.preventDefault();
@@ -9675,6 +9709,7 @@ const screenVariants = {
   exit: { opacity: 0, y: -14 },
 };
 const screenTransition = { duration: 0.45, ease: EASE };
+const CODE_MAY_COME = "If this address has access, you should get a code within a minute.";
 export default function RecruiterPage(): React.ReactElement {
   const [step, setStep] = useState<Step>("gate");
   const [mode, setMode] = useState<Mode>("signup");
@@ -9728,7 +9763,7 @@ export default function RecruiterPage(): React.ReactElement {
       body: JSON.stringify({ email }),
     });
     if (!res.ok) return;
-    toast.success(`Code sent to ${email}`);
+    toast(CODE_MAY_COME);
     setStep("otp");
   }, []);
   const handleOtpVerify = useCallback(
@@ -9787,7 +9822,7 @@ export default function RecruiterPage(): React.ReactElement {
         method: "POST",
         body: JSON.stringify({ email: signinEmail }),
       });
-      if (res.ok) toast.success("New code sent.");
+      if (res.ok) toast(CODE_MAY_COME);
     }
   }, [mode, signupDraft, signinEmail]);
   const runScreening = useCallback(async (): Promise<{
@@ -9885,6 +9920,7 @@ export default function RecruiterPage(): React.ReactElement {
               ) : null}
               {step === "signin" ? (
                 <SignIn
+                  initial={signinEmail}
                   onBack={() => setStep("gate")}
                   onCode={handleSignInSubmit}
                   onNewHere={() => {
@@ -9899,6 +9935,21 @@ export default function RecruiterPage(): React.ReactElement {
                   error={otpError}
                   onVerify={handleOtpVerify}
                   onResend={handleResend}
+                  signIn={
+                    mode === "signin"
+                      ? {
+                          onDifferentEmail: () => {
+                            setOtpError(undefined);
+                            setStep("signin");
+                          },
+                          onRequestAccess: () => {
+                            setOtpError(undefined);
+                            setMode("signup");
+                            setStep("signup");
+                          },
+                        }
+                      : undefined
+                  }
                 />
               ) : null}
               {step === "screening" && account ? (
@@ -10805,7 +10856,13 @@ describe("HomePage composition", () => {
 
 ```tsx
 jest.mock("framer-motion");
+jest.mock("react-hot-toast", () => ({
+  __esModule: true,
+  default: Object.assign(jest.fn(), { error: jest.fn(), success: jest.fn() }),
+}));
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import toast from "react-hot-toast";
 import RecruiterPage from "@/app/recruiter/page";
 const originalFetch = global.fetch;
 function jsonResponse(body: unknown, status = 200): Response {
@@ -10858,6 +10915,65 @@ describe("RecruiterPage auto-resume", () => {
     await waitFor(() =>
       expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/Download my CV/i),
     );
+  });
+});
+describe("RecruiterPage sign-in", () => {
+  const SAID = "If this address has access, you should get a code within a minute.";
+  const REFUSED = "That code doesn't match. Try again.";
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+  it("says one sentence after sending and after Resend, and leads back or on", async () => {
+    const user = userEvent.setup();
+    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const url = input.toString();
+      if (url.includes("/session")) return jsonResponse({ account: null });
+      return url.includes("/verify") ? jsonResponse({ message: REFUSED }, 401) : jsonResponse({});
+    }) as unknown as typeof global.fetch;
+    const send = (): Promise<void> =>
+      user.click(screen.getByRole("button", { name: /Send sign-in code/i }));
+    render(<RecruiterPage />);
+    await user.click(await screen.findByRole("button", { name: /I already have access/i }));
+    await user.type(screen.getByLabelText(/Work email/i), "jordan@acme.co");
+    await send();
+    expect(await screen.findByText(/you should get a 6-digit code/)).toHaveTextContent(
+      "If jordan@acme.co has access",
+    );
+    await user.click(screen.getByText("Resend"));
+    await waitFor(() => expect(jest.mocked(toast).mock.calls).toEqual([[SAID], [SAID]]));
+    expect(toast.success).not.toHaveBeenCalled();
+    await user.click(screen.getByLabelText("Digit 1 of 6"));
+    await user.paste("123456");
+    await user.click(screen.getByRole("button", { name: /Verify email/i }));
+    await screen.findByText(REFUSED);
+    await user.click(screen.getByText("Use a different email", { selector: "button" }));
+    expect(await screen.findByLabelText(/Work email/i)).toHaveValue("jordan@acme.co");
+    await send();
+    await screen.findByText("Check your inbox");
+    expect(screen.queryByText(REFUSED)).toBeNull();
+    await user.click(screen.getByText("Request access", { selector: "button" }));
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("Request access");
+  });
+  it("keeps the code screen of sign-up as it was, on sending and on Resend", async () => {
+    const user = userEvent.setup();
+    jest.clearAllMocks();
+    mockSession(null);
+    render(<RecruiterPage />);
+    await user.click(await screen.findByRole("button", { name: /Request access/i }));
+    await user.type(screen.getByLabelText(/Full name/i), "Jo P");
+    await user.type(screen.getByLabelText(/Work email/i), "j@a.co");
+    await user.type(screen.getByLabelText(/^Company$/i), "Acme");
+    await user.type(screen.getByLabelText(/Hiring for/i), "Lead");
+    await user.type(screen.getByLabelText(/LinkedIn/i), "ac.me");
+    await user.click(screen.getByLabelText(/Recruiter Terms/i));
+    await user.click(screen.getByLabelText(/Privacy Policy/i));
+    await user.click(screen.getByRole("button", { name: /Send verification code/i }));
+    expect(await screen.findByText(/Enter the 6-digit code sent to/)).toHaveTextContent("j@a.co");
+    expect(screen.queryByText("Use a different email")).toBeNull();
+    await user.click(screen.getByText("Resend"));
+    const told = [["Code sent to j@a.co"], ["New code sent."]];
+    await waitFor(() => expect(jest.mocked(toast.success).mock.calls).toEqual(told));
+    expect(toast).not.toHaveBeenCalled();
   });
 });
 ```
@@ -11169,7 +11285,42 @@ import userEvent from "@testing-library/user-event";
 import { Otp } from "@/components/recruiter/Otp";
 const inputs = (): HTMLInputElement[] =>
   Array.from(document.querySelectorAll(".otp input")) as HTMLInputElement[];
+const LINE =
+  "If jordan@acme.co has access, you should get a 6-digit code within a minute. Enter it below.";
+const NOTE =
+  "Nothing yet? Check the spelling of the address and your spam folder, then press Resend. A code expires in 5 minutes.";
+const WAS = [
+  "Enter the 6-digit code sent to jordan@acme.co to confirm it's yours.",
+  "The code lands in your inbox within a few seconds and expires in 5 minutes. Didn't get it? Resend",
+];
 describe("Otp", () => {
+  it("at sign-in says what to expect and leads to another address or the request form", async () => {
+    const signIn = { onDifferentEmail: jest.fn(), onRequestAccess: jest.fn() };
+    const user = userEvent.setup();
+    const { container } = render(
+      <Otp email="jordan@acme.co" onVerify={() => {}} onResend={() => {}} {...{ signIn }} />,
+    );
+    for (const words of [LINE, NOTE]) expect(container).toHaveTextContent(words);
+    for (const words of WAS) expect(container).not.toHaveTextContent(words);
+    screen.getByText("Use a different email", { selector: "button" }).focus();
+    await user.keyboard("{Enter}");
+    expect(
+      [signIn.onDifferentEmail, signIn.onRequestAccess].map((f) => f.mock.calls.length),
+    ).toEqual([1, 0]);
+    screen.getByText("Request access", { selector: "button" }).focus();
+    await user.keyboard(" ");
+    expect(signIn.onRequestAccess).toHaveBeenCalledTimes(1);
+  });
+  it("elsewhere is as it was", () => {
+    const { container } = render(
+      <Otp email="jordan@acme.co" onVerify={() => {}} onResend={() => {}} />,
+    );
+    for (const words of WAS) expect(container).toHaveTextContent(words);
+    expect(screen.queryAllByRole("button").map((button) => button.textContent)).toEqual([
+      "Verify email",
+      "Resend",
+    ]);
+  });
   it("renders 6 inputs and the email in the note", () => {
     render(<Otp email="jordan@acme.co" onVerify={() => {}} onResend={() => {}} />);
     expect(inputs().length).toBe(6);
