@@ -3,8 +3,12 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth/server";
 import { db } from "@/lib/db";
 import { getSessionContext } from "@/lib/auth/admin";
-export async function DELETE(): Promise<Response> {
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
+export async function DELETE(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const ctx = await getSessionContext();
     if (!ctx) {
       return NextResponse.json({ message: "Sign in required." }, { status: 401 });
