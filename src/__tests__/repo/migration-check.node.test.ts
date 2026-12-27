@@ -70,6 +70,113 @@ function check(cwd: string, args: string[] = [], env: Record<string, string> = {
   });
 }
 
+const OLD = `INSERT INTO "old" VALUES ('two');`;
+const DROP_OLD = 'DROP TABLE "old";';
+const DROP_INDEX = 'DROP INDEX "i";';
+const UNREAD = /cannot be read with certainty/;
+const ENDS = /write the file with plain line ends/;
+const column = (rest: string): string => `ALTER TABLE "thing" ADD COLUMN "a" ${rest};`;
+const moved = (change: string): string =>
+  `CREATE TABLE "old" AS WITH moved AS (${change} WHERE "note" <> 'n' RETURNING "id") SELECT * FROM moved;`;
+
+const HELD: [string, Change, RegExp][] = [
+  [
+    "a DROP after a carriage return",
+    { up: `${ADD} -- note\rDROP TABLE "thing";`, down: DROP },
+    ENDS,
+  ],
+  [
+    "a DELETE after a carriage return",
+    { up: `${ADD} -- note\rDELETE FROM "thing";`, down: DROP },
+    ENDS,
+  ],
+  [
+    "a DELETE inside CREATE TABLE AS",
+    { up: moved('DELETE FROM "thing"'), down: DROP_OLD, rows: OLD },
+    /not on the list: CREATE TABLE/,
+  ],
+  [
+    "an UPDATE inside CREATE TABLE AS",
+    { up: moved('UPDATE "thing" SET "note" = NULL'), down: DROP_OLD, rows: OLD },
+    /not on the list: CREATE TABLE/,
+  ],
+  [
+    "a DELETE between two names with a dollar sign",
+    {
+      up: `CREATE TABLE a$x$ ("i" TEXT); DELETE FROM "thing" WHERE "note" <> 'n'; CREATE TABLE b$x$ ("i" TEXT);`,
+      down: "DROP TABLE a$x$; DROP TABLE b$x$;",
+      rows: "INSERT INTO a$x$ VALUES ('1'); INSERT INTO b$x$ VALUES ('1');",
+    },
+    UNREAD,
+  ],
+  [
+    "made-up rows that delete",
+    { up: ADD, down: DROP, rows: 'DELETE FROM "thing";' },
+    /only INSERT INTO/,
+  ],
+  ["a dollar sign in quotes", { up: column("TEXT DEFAULT '$'"), down: DROP }, UNREAD],
+  ["a backslash", { up: column("TEXT DEFAULT E'\\n'"), down: DROP }, UNREAD],
+  ["a block comment", { up: `/* note */ ${ADD}`, down: DROP }, UNREAD],
+  [
+    "a table that inherits",
+    {
+      up: 'CREATE TABLE "old" () INHERITS ("thing");',
+      down: DROP_OLD,
+      rows: `INSERT INTO "old" VALUES ('two');`,
+    },
+    /not on the list: CREATE TABLE/,
+  ],
+  [
+    "a table in another schema",
+    { up: 'CREATE TABLE public."old" ("id" TEXT);', down: DROP_OLD, rows: OLD },
+    /not on the list: CREATE TABLE/,
+  ],
+  [
+    "IF NOT EXISTS",
+    { up: 'ALTER TABLE "thing" ADD COLUMN IF NOT EXISTS "a" TEXT;', down: DROP },
+    /not on the list: ALTER/,
+  ],
+  [
+    "an index on an expression",
+    { up: 'CREATE INDEX "i" ON "thing" (lower("note"));', down: DROP_INDEX },
+    /not on the list: CREATE INDEX/,
+  ],
+  [
+    "an index with WHERE",
+    { up: 'CREATE INDEX "i" ON "thing" ("note") WHERE "note" IS NULL;', down: DROP_INDEX },
+    /not on the list: CREATE INDEX/,
+  ],
+  [
+    "a default from a function",
+    { up: column("TIMESTAMP DEFAULT now()"), down: DROP },
+    /not on the list: ALTER/,
+  ],
+  ["SERIAL", { up: column("SERIAL"), down: DROP }, /not on the list: ALTER/],
+  ["a quoted serial8", { up: column('"serial8"'), down: DROP }, /not on the list: ALTER/],
+  [
+    "a generated column",
+    { up: column('TEXT GENERATED ALWAYS AS ("note") STORED'), down: DROP },
+    /not on the list: ALTER/,
+  ],
+];
+
+const EVERY_FORM: Change = {
+  up: `CREATE TYPE "kind" AS ENUM ('a', 'b');
+    CREATE TABLE "old" ("id" TEXT PRIMARY KEY);
+    CREATE UNIQUE INDEX "once" ON "old"("id" DESC);
+    create index "i" on "thing" ("note" ASC, "id");
+    ALTER TABLE "thing" ADD COLUMN "a" VARCHAR(9) NOT NULL DEFAULT 'x, y',
+      ADD COLUMN "b" DECIMAL(10, 2) DEFAULT -1.5, ADD COLUMN "c" BOOLEAN NOT NULL DEFAULT false,
+      ADD COLUMN "d" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, ADD COLUMN "e" TEXT[],
+      ADD COLUMN "f" "kind";
+    ALTER TYPE "kind" ADD VALUE 'c';
+    ALTER TABLE "old" ADD CONSTRAINT "of" FOREIGN KEY ("id") REFERENCES "thing"("id") ON DELETE SET NULL ON UPDATE CASCADE;`,
+  down: `${DROP_INDEX} ${DROP_OLD}
+    ALTER TABLE "thing" DROP "a", DROP "b", DROP "c", DROP "d", DROP "e", DROP "f";
+    DROP TYPE "kind";`,
+  rows: `INSERT INTO "old" VALUES ('one');`,
+};
+
 const REFUSED: [string, Change[], RegExp][] = [
   ["a broken migration", [{ up: `${ADD} SELECT nothing;`, down: DROP }], /nothing of it stayed/],
   ["a down file that is wrong", [{ up: ADD, down: "SELECT 1;" }], /restore column thing\.a/],
@@ -188,6 +295,26 @@ describe("the migration check", () => {
     expect(code).toBe(1);
   });
 
+  it.each(HELD)("does not pass %s", async (_name, change, reason) => {
+    const { code, out } = await check(made([change]), ["--for-live"]);
+    expect(out).toMatch(reason);
+    expect(code).toBe(1);
+  });
+
+  it("passes each form on the list", async () => {
+    const { code, out } = await check(made([EVERY_FORM]), ["--for-live"]);
+    expect(out).toMatch(/20270101000000_change: passed/);
+    expect(code).toBe(0);
+  });
+
+  it("says what was approved, and does not say passed", async () => {
+    const dir = made([{ up: LOSE, down: BACK, approved: approval(LOSE) }]);
+    const { code, out } = await check(dir);
+    expect(out).toMatch(/_change: approved: gone: column thing\.note/);
+    expect(out).not.toMatch(/_change: passed/);
+    expect(code).toBe(0);
+  });
+
   it.each([
     ["no migrations", [], false],
     ["no baseline", [{ up: BASE, down: 'DROP TABLE "thing";' }], false],
@@ -223,10 +350,6 @@ describe("the migration check", () => {
       },
     ],
     ["a new column that may be empty", () => made([{ up: ADD, down: DROP }])],
-    [
-      "a dropped column that is approved",
-      () => made([{ up: LOSE, down: BACK, approved: approval(LOSE) }]),
-    ],
   ])("passes %s", async (_name, folder) => {
     const { code, out } = await check(folder());
     expect(out).toMatch(/: passed/);
