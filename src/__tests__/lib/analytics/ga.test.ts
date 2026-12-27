@@ -30,7 +30,9 @@ describe("isGaConfigured", () => {
 });
 
 describe("gaPageView", () => {
+  beforeEach(() => void jest.useFakeTimers());
   afterEach(() => {
+    jest.useRealTimers();
     window.history.replaceState(null, "", "/");
     delete window.gtag;
   });
@@ -42,6 +44,7 @@ describe("gaPageView", () => {
     const spy = jest.fn();
     window.gtag = spy;
     gaPageView("/about");
+    jest.advanceTimersByTime(2000);
     expect(spy).toHaveBeenCalledWith(
       "event",
       "page_view",
@@ -53,6 +56,7 @@ describe("gaPageView", () => {
     jest.spyOn(document, "referrer", "get").mockReturnValue("http://localhost/a?word=x3#x4");
     window.gtag = jest.fn();
     gaPageView("/about");
+    jest.advanceTimersByTime(2000);
     const page = { page_path: "/about", page_location: "http://localhost/about" };
     expect(window.gtag).toHaveBeenCalledWith("event", "page_view", expect.objectContaining(page));
     expect(JSON.stringify((window.gtag as jest.Mock).mock.calls)).not.toMatch(/x[1-4]/);
