@@ -106,7 +106,7 @@ describe("Privacy Policy: access requests", () => {
     expect((container.textContent ?? "").replace(/[“”]/g, '"')).toContain(words);
   });
 
-  it("no longer says what was so before requests went into the file and with the account", () => {
+  it("does not say that the requests are left out of the file or stay after the deletion", () => {
     const { container } = render(<PrivacyPage />);
     expect(container.textContent).not.toMatch(
       /until you ask me to delete it\.|the profile data with it|That file does not|may hold details|send you the rest|Access requests, contact|own code runs/,
