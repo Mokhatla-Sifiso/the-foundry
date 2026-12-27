@@ -259,7 +259,7 @@ App Router, RSC-by-default. Client components are explicitly `"use client"` (all
 - **Full metadata** (`export const metadata`): `metadataBase` from `SITE_URL`; title default `"Mzwakhe Mokhatla, Software Engineer"` with template `%s · Mzwakhe Mokhatla`; a long SEO description; a `keywords` array; `authors/creator/publisher/applicationName`; `category:"technology"`; `alternates.canonical:"/"`; **OpenGraph** (type website, `en_ZA`, portrait 1200×630) and **Twitter** (`summary_large_image`); `robots` (index/follow + googleBot `max-image-preview:large`, `max-snippet:-1`); `icons.apple: SITE.portrait`.
 - **Viewport** (`export const viewport`): `themeColor` per color scheme (`#e9f1f5` light / `#020202` dark), `width:device-width`, `initialScale:1`.
 - **`StructuredData()`** injects two JSON-LD `<script type="application/ld+json">` blocks: a **Person** (name, url, image, email, telephone, jobTitle, description, PostalAddress Pretoria/South Africa, `worksFor` MTN + Accenture, `knowsAbout` skill list) and a **WebSite**.
-- **`RootLayout`** renders `<html lang="en" className={onest.variable} data-scroll-behavior="smooth" suppressHydrationWarning>` → `<head>` with `<ThemeScript />` + `<StructuredData />` → `<body>` with the `#loader` markup, `<Loader />`, `<ConsentProvider>{children}<ConsentBanner /></ConsentProvider>`, and `<Toaster />`.
+- **`RootLayout`** renders `<html lang="en" className={onest.variable} data-scroll-behavior="smooth" suppressHydrationWarning>` → `<head>` with `<ThemeScript />` + `<StructuredData />` → `<body>` with the `#loader` markup, `<Loader />`, `<ConsentProvider>{children}<CookiePreferences /><ConsentBanner /></ConsentProvider>`, and `<Toaster />`.
 - **`suppressHydrationWarning` on `<html>` is load-bearing** (see Section 11): the pre-hydration `ThemeScript` sets `data-theme` on `<html>`, which React's SSR output doesn't contain; without the suppress, React throws a hydration mismatch that cascades into an `insertBefore` NotFoundError.
 - **`data-scroll-behavior="smooth"` on `<html>` is load-bearing:** `globals.css` sets smooth scrolling, and without this attribute the framework's own scroll after a page change is animated and a link home can end at the bottom of the page.
 
@@ -548,6 +548,8 @@ Enterprise-grade consent + data-subject rights, tuned for GDPR / CCPA / POPIA.
 **Consent record (`lib/privacy/consent.ts`)**: the `consent` cookie stores `{ v, ts, choices:{necessary:true, functional, analytics} }`, URI-encoded JSON, `Max-Age = 1 year`. `parseConsent` returns `null` if the version doesn't match the current policy (so a policy bump re-prompts everyone). `serializeConsent` stamps the current version + `Date.now()`. `DEFAULT_REJECTED` (only necessary) / `ACCEPT_ALL`. `isGranted(record, category)`: necessary always true.
 
 **ConsentProvider (`components/privacy/ConsentProvider.tsx`)**: React context. On mount reads + parses the cookie; `resolved` is true only if a valid record exists (else the banner shows). `save(choices, action)` writes the cookie (`SameSite=Lax`, `Secure` on https), updates state, closes the banner, and **fires `POST /api/privacy/consent`** to audit-log the choice. `reopen()/close()` control the "Cookie preferences" re-open path. A `NOOP_CONSENT` fallback keeps `useConsent()` safe outside the provider.
+
+**CookiePreferences (`components/privacy/CookiePreferences.tsx`)**: one quiet button at the end of every page that calls `reopen()`. The layout renders it once; `consent.css` hides it where the page has its footer, which has a button of its own.
 
 **ConsentBanner (`components/privacy/ConsentBanner.tsx`)**: a `motion.aside role="dialog"` that slides up when `!resolved || open`. Two views: the **summary** (three actions: "Reject non-essential" → `save(DEFAULT_REJECTED,"withdraw")`, "Customise", "Accept all" → `save(ACCEPT_ALL,"grant")`) and the **customise** panel (per-category toggles from `CATEGORY_ORDER`, necessary disabled/always-on, each with an expandable `<details>` listing the actual cookies; "Save preferences" → `save(draft,"update")`). Links to `/legal/cookies` and `/legal/privacy`.
 
@@ -2562,7 +2564,7 @@ export async function logConsent(args: {
 ### `src/lib/privacy/policy.ts`
 
 ```typescript
-export const PRIVACY_POLICY_VERSION = "2026-12-27.v10";
+export const PRIVACY_POLICY_VERSION = "2026-12-27.v11";
 export const COOKIE_POLICY_VERSION = "2026-06-23.v1";
 export const TERMS_VERSION = "2026-06-23.v1";
 export const DATA_CONTROLLER = {
@@ -4108,9 +4110,52 @@ export function ConsentProvider({ children }: { children: React.ReactNode }): Re
 export { ACCEPT_ALL, DEFAULT_REJECTED };
 ```
 
+### `src/components/privacy/CookiePreferences.tsx`
+
+```tsx
+"use client";
+import { useConsent } from "./ConsentProvider";
+import "./consent.css";
+
+export function CookiePreferences(): React.ReactElement {
+  const { reopen } = useConsent();
+  return (
+    <button type="button" className="cookie-preferences" onClick={reopen}>
+      Cookie preferences
+    </button>
+  );
+}
+```
+
 ### `src/components/privacy/consent.css`
 
 ```css
+.cookie-preferences {
+  display: block;
+  min-height: 44px;
+  margin: 0 auto;
+  padding: 0 16px;
+  border: 0;
+  background: none;
+  color: var(--fg-2);
+  font: 600 13px / 1.4 var(--font-onest, ui-sans-serif, system-ui, sans-serif);
+  cursor: pointer;
+}
+
+.cookie-preferences:hover {
+  color: var(--fg);
+}
+
+.cookie-preferences:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
+  border-radius: 12px;
+}
+
+body:has(.foot) .cookie-preferences {
+  display: none;
+}
+
 .consent {
   position: fixed;
   bottom: 16px;
@@ -9220,6 +9265,7 @@ import { ThemeScript } from "@/components/ThemeScript";
 import { Toaster } from "@/components/primitives/Toaster";
 import { ConsentProvider } from "@/components/privacy/ConsentProvider";
 import { ConsentBanner } from "@/components/privacy/ConsentBanner";
+import { CookiePreferences } from "@/components/privacy/CookiePreferences";
 import { SITE } from "@/lib/constants";
 import { SITE_URL } from "@/lib/site-url";
 import "./globals.css";
@@ -9383,6 +9429,7 @@ export default function RootLayout({ children }: RootLayoutProps): React.ReactEl
         <Loader />
         <ConsentProvider>
           {children}
+          <CookiePreferences />
           <ConsentBanner />
         </ConsentProvider>
         <Toaster />
@@ -9457,9 +9504,10 @@ export default function CookiePage(): React.ReactElement {
 
       <h2>Changing your mind</h2>
       <p>
-        Click <strong>&ldquo;Cookie preferences&rdquo;</strong> in the footer at any time to reopen
-        the consent banner. Withdrawing consent does not retroactively erase data we already had
-        your permission to process. See the <a href="/legal/privacy">Privacy Policy</a> for that.
+        Click <strong>&ldquo;Cookie preferences&rdquo;</strong> at the bottom of any page to reopen
+        the consent banner at any time. Withdrawing consent does not retroactively erase data we
+        already had your permission to process. See the <a href="/legal/privacy">Privacy Policy</a>{" "}
+        for that.
       </p>
     </LegalLayout>
   );
@@ -9624,7 +9672,8 @@ export default function PrivacyPage(): React.ReactElement {
           are not deleted with your account either, because they are not linked to it.
         </li>
         <li>
-          <strong>Withdraw consent</strong>, reopen the cookie banner at any time from the footer.
+          <strong>Withdraw consent</strong>, reopen the cookie banner at any time with &ldquo;Cookie
+          preferences&rdquo; at the bottom of any page.
         </li>
         <li>
           <strong>Object / restrict</strong>, email me and I&apos;ll comply within 30 days (usually

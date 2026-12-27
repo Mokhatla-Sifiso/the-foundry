@@ -7,6 +7,7 @@ import { TabAccessScript } from "@/components/TabAccessScript";
 import { Toaster } from "@/components/primitives/Toaster";
 import { ConsentProvider } from "@/components/privacy/ConsentProvider";
 import { ConsentBanner } from "@/components/privacy/ConsentBanner";
+import { CookiePreferences } from "@/components/privacy/CookiePreferences";
 import { GoogleAnalytics } from "@/components/analytics/GoogleAnalytics";
 import { PageSpeed } from "@/components/analytics/PageSpeed";
 import { SITE } from "@/lib/constants";
@@ -188,6 +189,7 @@ export default async function RootLayout({
         <Loader />
         <ConsentProvider>
           {children}
+          <CookiePreferences />
           <ConsentBanner />
           <GoogleAnalytics nonce={nonce} />
         </ConsentProvider>
