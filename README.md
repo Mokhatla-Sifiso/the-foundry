@@ -49,8 +49,8 @@ GitHub's own secret scanning and push protection are also switched on for this r
 
 ## Checks on the machine
 
-A Git hook in `.githooks` runs on the machine. It is off until it is switched on in a copy, with
-one command:
+Two Git hooks in `.githooks` run on the machine, before code leaves it. They are off until they are
+switched on in a copy, with one command:
 
 ```bash
 git config core.hooksPath .githooks
@@ -61,8 +61,15 @@ branch from outside this repository in a copy where they are switched on. Read i
 
 - **On a commit:** the first line of the message follows the rule for the title of a pull request.
   A merge keeps the message Git writes.
+- **On a push:** the same rule is read for every commit that no remote holds yet, merges aside.
+  Then `npm run typecheck` and `npm run test` run, on the commit that is checked out. Earlier
+  commits of the push are not type-checked or tested. The push stops if anything fails, if a pushed
+  commit is not the one checked out, if the folder differs from the commit, or if the copy holds
+  `.env.local` or another `.env` file besides `.env.example`, in any letter case.
 
-Git's `--no-verify` passes it by. The pipeline runs its checks either way.
+A file that Git ignores does not count as a difference: a commit that needs one passes here and
+fails in the pipeline. Installed packages are not compared with the commit either. Both hooks can be
+passed by with Git's `--no-verify`. The pipeline runs its checks either way.
 
 ## How a change reaches the live site
 

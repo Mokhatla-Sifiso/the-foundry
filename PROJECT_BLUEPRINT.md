@@ -469,7 +469,7 @@ The most substantial subsystem: a passwordless, email-OTP recruiter access flow 
 - `database: prismaAdapter(db, { provider: "postgresql" })`.
 - `emailAndPassword: { enabled: false }` (OTP only).
 - `user.additionalFields.name` is `{ type:"string", required:false, input:false }`. **required:false + input:false is deliberate**: making `name` required broke OTP sign-in (the schema default is `""`, filled later from the signup form/whitelist).
-- `session`: `expiresIn: 14 days`, `updateAge: 1 day`, `cookieCache: { enabled:true, maxAge: 5 min }`.
+- `session`: `expiresIn: 14 days`, `updateAge: 1 day`, `cookieCache: { enabled:false }`.
 - `plugins`: `emailOTP({ otpLength:6, expiresIn: 5 min, allowedAttempts:5, overrideDefaultEmailVerification:true, sendVerificationOTP → sendOtpEmail(email, otp) })`, then `nextCookies()`.
 - The catch-all route `app/api/auth/[...all]/route.ts` answers 404 to GET and POST and imports nothing: no page uses the library's own addresses, and the site calls the library inside the server.
 - **Client** (`lib/auth/client.ts`): `createAuthClient({ baseURL: NEXT_PUBLIC_AUTH_URL ?? "/", plugins:[emailOTPClient()] })`; re-exports `useSession`, `signOut`.
@@ -542,7 +542,7 @@ Enterprise-grade consent + data-subject rights, tuned for GDPR / CCPA / POPIA.
 
 **Policy versions (`lib/privacy/policy.ts`)**: `PRIVACY_POLICY_VERSION = COOKIE_POLICY_VERSION = TERMS_VERSION = "2026-06-23.v1"`; `DATA_CONTROLLER = { name:"Mzwakhe Mokhatla", email, location:"South Africa" }`; `DATA_RETENTION_DAYS = 365`.
 
-**Cookie inventory (`lib/privacy/cookies.ts`)**: `CookieCategory = "necessary" | "functional" | "analytics"`. `COOKIE_INVENTORY` documents each real cookie/storage item: `better-auth.session_token` (necessary, 14d), `better-auth.session_data` (necessary, 5min), `consent` (necessary, 12mo), `studio-theme` (functional, localStorage). `CATEGORY_META` gives label/description/`alwaysOn` per category (necessary alwaysOn); `CATEGORY_ORDER`; `inventoryByCategory()`.
+**Cookie inventory (`lib/privacy/cookies.ts`)**: `CookieCategory = "necessary" | "functional" | "analytics"`. `COOKIE_INVENTORY` documents each real cookie/storage item: `better-auth.session_token` (necessary, 14d), `consent` (necessary, 12mo), `studio-theme` (functional, localStorage). `CATEGORY_META` gives label/description/`alwaysOn` per category (necessary alwaysOn); `CATEGORY_ORDER`; `inventoryByCategory()`.
 
 **Consent record (`lib/privacy/consent.ts`)**: the `consent` cookie stores `{ v, ts, choices:{necessary:true, functional, analytics} }`, URI-encoded JSON, `Max-Age = 1 year`. `parseConsent` returns `null` if the version doesn't match the current policy (so a policy bump re-prompts everyone). `serializeConsent` stamps the current version + `Date.now()`. `DEFAULT_REJECTED` (only necessary) / `ACCEPT_ALL`. `isGranted(record, category)`: necessary always true.
 
@@ -609,7 +609,7 @@ On pull requests a `pull-request-shape` job also runs `.github/scripts/pull-requ
 
 A `production-audit` job ("Dependency audit") runs `.github/scripts/production-audit.mjs` on both events. In a temporary folder it cuts a copy of the lock file down to what `dependencies` brings, installing nothing, and fails if the list differs from `package-lock.json` or lacks a package it needs. It then audits a known vulnerable package, which the answer must rate critical, to show that the service answers, and then the list. A high or critical advisory fails it, and so does an audit it could not ask or read. There is no ignore list. It reads the advisories that `npm audit` knows of, so a passed audit does not mean that no weakness is known. Packages under `devDependencies`, used only to build or test the site, are not covered. A newly published advisory can fail it when nothing has changed.
 
-A hook in `.githooks` repeats the title rule on the machine once `core.hooksPath` points there (see the readme below). `commit-msg` reads the same rule as the `pull-request-shape` job, from `.github/scripts/title-rule.mjs`.
+Two hooks in `.githooks` repeat part of this on the machine once `core.hooksPath` points there (see the readme below). `commit-msg` reads the same title rule as the `pull-request-shape` job, from `.github/scripts/title-rule.mjs`. `pre-push` reads that rule again for every commit no remote holds yet, then runs the type check and the tests on the checked-out commit only, without the variables that `.env.example` names, and only when the pushed commit is that one and the folder matches it.
 
 ---
 
@@ -1417,8 +1417,8 @@ GitHub's own secret scanning and push protection are also switched on for this r
 
 ## Checks on the machine
 
-A Git hook in `.githooks` runs on the machine. It is off until it is switched on in a copy, with
-one command:
+Two Git hooks in `.githooks` run on the machine, before code leaves it. They are off until they are
+switched on in a copy, with one command:
 
 ```bash
 git config core.hooksPath .githooks
@@ -1429,8 +1429,15 @@ branch from outside this repository in a copy where they are switched on. Read i
 
 - **On a commit:** the first line of the message follows the rule for the title of a pull request.
   A merge keeps the message Git writes.
+- **On a push:** the same rule is read for every commit that no remote holds yet, merges aside.
+  Then `npm run typecheck` and `npm run test` run, on the commit that is checked out. Earlier
+  commits of the push are not type-checked or tested. The push stops if anything fails, if a pushed
+  commit is not the one checked out, if the folder differs from the commit, or if the copy holds
+  `.env.local` or another `.env` file besides `.env.example`, in any letter case.
 
-Git's `--no-verify` passes it by. The pipeline runs its checks either way.
+A file that Git ignores does not count as a difference: a commit that needs one passes here and
+fails in the pipeline. Installed packages are not compared with the commit either. Both hooks can be
+passed by with Git's `--no-verify`. The pipeline runs its checks either way.
 
 ## How a change reaches the live site
 
@@ -2042,7 +2049,7 @@ export const auth = betterAuth({
   session: {
     expiresIn: 60 * 60 * 24 * 14,
     updateAge: 60 * 60 * 24,
-    cookieCache: { enabled: true, maxAge: 60 * 5 },
+    cookieCache: { enabled: false },
   },
   plugins: [
     emailOTP({
@@ -2465,15 +2472,6 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
     purpose:
       "Identifies your authenticated session after sign-in so you don't have to verify your email on every request.",
     duration: "14 days",
-  },
-  {
-    name: "better-auth.session_data",
-    storage: "cookie",
-    category: "necessary",
-    party: "first",
-    purpose:
-      "Short-lived cache of your session so pages can render without an extra database lookup.",
-    duration: "5 minutes",
   },
   {
     name: "consent",
@@ -4699,8 +4697,12 @@ type OtpProps = Readonly<{
   onVerify: (entered: string) => void;
   error?: string;
   onResend: () => void;
+  signIn?: Readonly<{
+    onDifferentEmail: () => void;
+    onRequestAccess: () => void;
+  }>;
 }>;
-export function Otp({ email, onVerify, error, onResend }: OtpProps): React.ReactElement {
+export function Otp({ email, onVerify, error, onResend, signIn }: OtpProps): React.ReactElement {
   const [digits, setDigits] = useState<string[]>(() => Array(OTP_LENGTH).fill(""));
   const refs = useRef<Array<HTMLInputElement | null>>([]);
   useEffect(() => {
@@ -4743,12 +4745,34 @@ export function Otp({ email, onVerify, error, onResend }: OtpProps): React.React
   const joined = digits.join("");
   const allFilled = joined.length === OTP_LENGTH;
   const handleVerify = (): void => onVerify(joined);
+  const resend = (
+    <a
+      role="button"
+      tabIndex={0}
+      onClick={onResend}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") onResend();
+      }}
+      style={{ color: "var(--candy)", fontWeight: 700 }}
+    >
+      Resend
+    </a>
+  );
   return (
     <>
       <Dots step={1} />
       <h1 className="t">Check your inbox</h1>
       <p className="sub">
-        Enter the 6-digit code sent to <b>{email}</b> to confirm it&apos;s yours.
+        {signIn ? (
+          <>
+            If <b>{email}</b> has access, you should get a 6-digit code within a minute. Enter it
+            below.
+          </>
+        ) : (
+          <>
+            Enter the 6-digit code sent to <b>{email}</b> to confirm it&apos;s yours.
+          </>
+        )}
       </p>
 
       <div className="otp" aria-label="Verification code">
@@ -4788,22 +4812,29 @@ export function Otp({ email, onVerify, error, onResend }: OtpProps): React.React
 
       <div className="note">
         <span className="b">Heads up</span>
-        <div>
-          The code lands in your inbox within a few seconds and expires in 5 minutes. Didn&apos;t
-          get it?{" "}
-          <a
-            role="button"
-            tabIndex={0}
-            onClick={onResend}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") onResend();
-            }}
-            style={{ color: "var(--candy)", fontWeight: 700 }}
-          >
-            Resend
-          </a>
-        </div>
+        {signIn ? (
+          <div>
+            Nothing yet? Check the spelling of the address and your spam folder, then press {resend}
+            . A code expires in 5 minutes.
+          </div>
+        ) : (
+          <div>
+            The code lands in your inbox within a few seconds and expires in 5 minutes. Didn&apos;t
+            get it? {resend}
+          </div>
+        )}
       </div>
+      {signIn ? (
+        <div className="alt">
+          <button type="button" className="signout" onClick={signIn.onDifferentEmail}>
+            Use a different email
+          </button>
+          {" · "}
+          <button type="button" className="signout" onClick={signIn.onRequestAccess}>
+            Request access
+          </button>
+        </div>
+      ) : null}
     </>
   );
 }
@@ -4895,9 +4926,10 @@ type SignInProps = Readonly<{
   onBack: () => void;
   onCode: (email: string) => void;
   onNewHere: () => void;
+  initial?: string;
 }>;
-export function SignIn({ onBack, onCode, onNewHere }: SignInProps): React.ReactElement {
-  const [email, setEmail] = useState("");
+export function SignIn({ onBack, onCode, onNewHere, initial }: SignInProps): React.ReactElement {
+  const [email, setEmail] = useState(initial ?? "");
   const [error, setError] = useState<string | undefined>();
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>): void => {
     e.preventDefault();
@@ -6667,9 +6699,13 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth/server";
 import { db } from "@/lib/db";
 import { isWhitelisted } from "@/lib/auth/admin";
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export async function POST(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const payload = await request.json().catch(() => null);
     const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
     if (!EMAIL_RE.test(email)) {
@@ -6707,10 +6743,14 @@ import { auth } from "@/lib/auth/server";
 import { isWhitelisted } from "@/lib/auth/admin";
 import { db } from "@/lib/db";
 import { fetchAccount } from "@/lib/auth/profile";
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const OTP_RE = /^\d{6}$/;
 export async function POST(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const payload = await request.json().catch(() => null);
     const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
     const otp = typeof payload?.otp === "string" ? payload.otp.trim() : "";
@@ -6763,8 +6803,12 @@ export async function POST(request: Request): Promise<Response> {
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth/server";
-export async function POST(): Promise<Response> {
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
+export async function POST(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const hdrs = await headers();
     await auth.api.signOut({ headers: hdrs });
     return NextResponse.json({ ok: true });
@@ -6783,8 +6827,12 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth/server";
 import { isWhitelisted } from "@/lib/auth/admin";
 import { validateSignup } from "@/lib/auth/validation";
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
 export async function POST(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const payload = await request.json().catch(() => null);
     const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
     const adminGate = email ? await isWhitelisted(email) : false;
@@ -6821,9 +6869,13 @@ import { fetchAccount } from "@/lib/auth/profile";
 import { validateSignup } from "@/lib/auth/validation";
 import { logConsent } from "@/lib/privacy/log";
 import { PRIVACY_POLICY_VERSION, TERMS_VERSION } from "@/lib/privacy/policy";
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
 const OTP_RE = /^\d{6}$/;
 export async function POST(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const payload = await request.json().catch(() => null);
     const otp = typeof payload?.otp === "string" ? payload.otp.trim() : "";
     if (!OTP_RE.test(otp)) {
@@ -9333,7 +9385,7 @@ export const metadata: Metadata = {
 };
 export default function CookiePage(): React.ReactElement {
   return (
-    <LegalLayout title="Cookie Policy" version={COOKIE_POLICY_VERSION} updatedAt="23 June 2026">
+    <LegalLayout title="Cookie Policy" version={COOKIE_POLICY_VERSION} updatedAt="27 December 2026">
       <h2>About this list</h2>
       <p>
         Every cookie and browser-storage key this site sets is listed below. The list is rendered
@@ -9678,6 +9730,7 @@ const screenVariants = {
   exit: { opacity: 0, y: -14 },
 };
 const screenTransition = { duration: 0.45, ease: EASE };
+const CODE_MAY_COME = "If this address has access, you should get a code within a minute.";
 export default function RecruiterPage(): React.ReactElement {
   const [step, setStep] = useState<Step>("gate");
   const [mode, setMode] = useState<Mode>("signup");
@@ -9731,7 +9784,7 @@ export default function RecruiterPage(): React.ReactElement {
       body: JSON.stringify({ email }),
     });
     if (!res.ok) return;
-    toast.success(`Code sent to ${email}`);
+    toast(CODE_MAY_COME);
     setStep("otp");
   }, []);
   const handleOtpVerify = useCallback(
@@ -9790,7 +9843,7 @@ export default function RecruiterPage(): React.ReactElement {
         method: "POST",
         body: JSON.stringify({ email: signinEmail }),
       });
-      if (res.ok) toast.success("New code sent.");
+      if (res.ok) toast(CODE_MAY_COME);
     }
   }, [mode, signupDraft, signinEmail]);
   const runScreening = useCallback(async (): Promise<{
@@ -9888,6 +9941,7 @@ export default function RecruiterPage(): React.ReactElement {
               ) : null}
               {step === "signin" ? (
                 <SignIn
+                  initial={signinEmail}
                   onBack={() => setStep("gate")}
                   onCode={handleSignInSubmit}
                   onNewHere={() => {
@@ -9902,6 +9956,21 @@ export default function RecruiterPage(): React.ReactElement {
                   error={otpError}
                   onVerify={handleOtpVerify}
                   onResend={handleResend}
+                  signIn={
+                    mode === "signin"
+                      ? {
+                          onDifferentEmail: () => {
+                            setOtpError(undefined);
+                            setStep("signin");
+                          },
+                          onRequestAccess: () => {
+                            setOtpError(undefined);
+                            setMode("signup");
+                            setStep("signup");
+                          },
+                        }
+                      : undefined
+                  }
                 />
               ) : null}
               {step === "screening" && account ? (
@@ -10808,7 +10877,13 @@ describe("HomePage composition", () => {
 
 ```tsx
 jest.mock("framer-motion");
+jest.mock("react-hot-toast", () => ({
+  __esModule: true,
+  default: Object.assign(jest.fn(), { error: jest.fn(), success: jest.fn() }),
+}));
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import toast from "react-hot-toast";
 import RecruiterPage from "@/app/recruiter/page";
 const originalFetch = global.fetch;
 function jsonResponse(body: unknown, status = 200): Response {
@@ -10861,6 +10936,65 @@ describe("RecruiterPage auto-resume", () => {
     await waitFor(() =>
       expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/Download my CV/i),
     );
+  });
+});
+describe("RecruiterPage sign-in", () => {
+  const SAID = "If this address has access, you should get a code within a minute.";
+  const REFUSED = "That code doesn't match. Try again.";
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+  it("says one sentence after sending and after Resend, and leads back or on", async () => {
+    const user = userEvent.setup();
+    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const url = input.toString();
+      if (url.includes("/session")) return jsonResponse({ account: null });
+      return url.includes("/verify") ? jsonResponse({ message: REFUSED }, 401) : jsonResponse({});
+    }) as unknown as typeof global.fetch;
+    const send = (): Promise<void> =>
+      user.click(screen.getByRole("button", { name: /Send sign-in code/i }));
+    render(<RecruiterPage />);
+    await user.click(await screen.findByRole("button", { name: /I already have access/i }));
+    await user.type(screen.getByLabelText(/Work email/i), "jordan@acme.co");
+    await send();
+    expect(await screen.findByText(/you should get a 6-digit code/)).toHaveTextContent(
+      "If jordan@acme.co has access",
+    );
+    await user.click(screen.getByText("Resend"));
+    await waitFor(() => expect(jest.mocked(toast).mock.calls).toEqual([[SAID], [SAID]]));
+    expect(toast.success).not.toHaveBeenCalled();
+    await user.click(screen.getByLabelText("Digit 1 of 6"));
+    await user.paste("123456");
+    await user.click(screen.getByRole("button", { name: /Verify email/i }));
+    await screen.findByText(REFUSED);
+    await user.click(screen.getByText("Use a different email", { selector: "button" }));
+    expect(await screen.findByLabelText(/Work email/i)).toHaveValue("jordan@acme.co");
+    await send();
+    await screen.findByText("Check your inbox");
+    expect(screen.queryByText(REFUSED)).toBeNull();
+    await user.click(screen.getByText("Request access", { selector: "button" }));
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("Request access");
+  });
+  it("keeps the code screen of sign-up as it was, on sending and on Resend", async () => {
+    const user = userEvent.setup();
+    jest.clearAllMocks();
+    mockSession(null);
+    render(<RecruiterPage />);
+    await user.click(await screen.findByRole("button", { name: /Request access/i }));
+    await user.type(screen.getByLabelText(/Full name/i), "Jo P");
+    await user.type(screen.getByLabelText(/Work email/i), "j@a.co");
+    await user.type(screen.getByLabelText(/^Company$/i), "Acme");
+    await user.type(screen.getByLabelText(/Hiring for/i), "Lead");
+    await user.type(screen.getByLabelText(/LinkedIn/i), "ac.me");
+    await user.click(screen.getByLabelText(/Recruiter Terms/i));
+    await user.click(screen.getByLabelText(/Privacy Policy/i));
+    await user.click(screen.getByRole("button", { name: /Send verification code/i }));
+    expect(await screen.findByText(/Enter the 6-digit code sent to/)).toHaveTextContent("j@a.co");
+    expect(screen.queryByText("Use a different email")).toBeNull();
+    await user.click(screen.getByText("Resend"));
+    const told = [["Code sent to j@a.co"], ["New code sent."]];
+    await waitFor(() => expect(jest.mocked(toast.success).mock.calls).toEqual(told));
+    expect(toast).not.toHaveBeenCalled();
   });
 });
 ```
@@ -11172,7 +11306,42 @@ import userEvent from "@testing-library/user-event";
 import { Otp } from "@/components/recruiter/Otp";
 const inputs = (): HTMLInputElement[] =>
   Array.from(document.querySelectorAll(".otp input")) as HTMLInputElement[];
+const LINE =
+  "If jordan@acme.co has access, you should get a 6-digit code within a minute. Enter it below.";
+const NOTE =
+  "Nothing yet? Check the spelling of the address and your spam folder, then press Resend. A code expires in 5 minutes.";
+const WAS = [
+  "Enter the 6-digit code sent to jordan@acme.co to confirm it's yours.",
+  "The code lands in your inbox within a few seconds and expires in 5 minutes. Didn't get it? Resend",
+];
 describe("Otp", () => {
+  it("at sign-in says what to expect and leads to another address or the request form", async () => {
+    const signIn = { onDifferentEmail: jest.fn(), onRequestAccess: jest.fn() };
+    const user = userEvent.setup();
+    const { container } = render(
+      <Otp email="jordan@acme.co" onVerify={() => {}} onResend={() => {}} {...{ signIn }} />,
+    );
+    for (const words of [LINE, NOTE]) expect(container).toHaveTextContent(words);
+    for (const words of WAS) expect(container).not.toHaveTextContent(words);
+    screen.getByText("Use a different email", { selector: "button" }).focus();
+    await user.keyboard("{Enter}");
+    expect(
+      [signIn.onDifferentEmail, signIn.onRequestAccess].map((f) => f.mock.calls.length),
+    ).toEqual([1, 0]);
+    screen.getByText("Request access", { selector: "button" }).focus();
+    await user.keyboard(" ");
+    expect(signIn.onRequestAccess).toHaveBeenCalledTimes(1);
+  });
+  it("elsewhere is as it was", () => {
+    const { container } = render(
+      <Otp email="jordan@acme.co" onVerify={() => {}} onResend={() => {}} />,
+    );
+    for (const words of WAS) expect(container).toHaveTextContent(words);
+    expect(screen.queryAllByRole("button").map((button) => button.textContent)).toEqual([
+      "Verify email",
+      "Resend",
+    ]);
+  });
   it("renders 6 inputs and the email in the note", () => {
     render(<Otp email="jordan@acme.co" onVerify={() => {}} onResend={() => {}} />);
     expect(inputs().length).toBe(6);
