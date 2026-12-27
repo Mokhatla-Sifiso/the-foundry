@@ -118,6 +118,7 @@ Root:
 the-foundry/
 ├─ .github/workflows/ci.yml        GitHub Actions: type-check · lint · format · test · build
 ├─ .github/workflows/secret-scan.yml  called by ci.yml: reads the commits of a change for secrets
+├─ .github/dependabot.yml          Dependabot: proposes package updates once a week
 ├─ .env.example                    env template (values placeholder)
 ├─ .gitignore .nvmrc .prettierignore .prettierrc.json
 ├─ README.md                       setup + launch checklist
@@ -1458,6 +1459,26 @@ enforces the pull request and its checks, not the security approval.
 Before an update of `next`, `react` or `react-dom` is merged, the site is also walked in a browser
 on a local build, and its scroll positions are compared with the version before: links home, Back,
 Forward and links within a page, at two screen sizes.
+
+## Package updates
+
+`.github/dependabot.yml` asks GitHub's Dependabot to propose updates once a week, on Monday at
+06:00 South African time: of the npm packages, and of the GitHub Actions the pipeline uses. Minor
+and patch updates of npm packages come together in one pull request, except that `next` and the
+`better-auth` packages each come alone and the Prisma packages come together. A new major version
+of an npm package is not proposed as a routine update. At most two such routine pull requests are
+open at once for the packages and one for the pipeline. The file groups security corrections apart
+from these: one group for the packages and one for the pipeline.
+
+None of these pull requests is merged as it stands. The team makes the update in a pull request of
+its own, which gets its preview and every check, and Dependabot's is then closed.
+
+Dependabot's own pull requests get no preview, so they do not meet this project's rule that a
+change is checked on its preview.
+
+The DevOps engineer deals with each within 7 days of its opening when it corrects a security
+advisory, and within 30 days otherwise: either the team's own pull request is merged, or
+Dependabot's is closed with the reason.
 
 ## Rollback
 
