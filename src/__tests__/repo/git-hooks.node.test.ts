@@ -1,5 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -26,6 +34,8 @@ process.exit(readFileSync("source.txt", "utf8").includes(kind + "-fault") ? 1 : 
 let made = 0;
 
 jest.setTimeout(60_000);
+
+afterAll(() => rmSync(ROOM, { recursive: true, force: true, maxRetries: 3 }));
 
 interface Result {
   passed: boolean;
