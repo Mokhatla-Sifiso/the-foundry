@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
+import { TITLE_ADVICE, TITLE_PATTERN } from "./title-rule.mjs";
 
-const TITLE_PATTERN =
-  /^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([a-z0-9][a-z0-9 ,./-]*\))?!?: \S.*$/;
 const MAX_CHANGED_LINES = 400;
 const NOT_COUNTED = "package-lock.json";
 const LARGEST_SHOWN = 5;
@@ -46,7 +45,7 @@ function sizeProblem() {
 function titleProblem(title) {
   console.log(`Title: ${printable(title)}`);
   if (TITLE_PATTERN.test(title)) return null;
-  return "The title must read as type(scope): what changed, for example fix(proxy): keep the gate.";
+  return TITLE_ADVICE;
 }
 
 const problems = [titleProblem(process.env.PR_TITLE ?? ""), sizeProblem()].filter(Boolean);
