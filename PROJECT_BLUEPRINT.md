@@ -550,9 +550,9 @@ Enterprise-grade consent + data-subject rights, tuned for GDPR / CCPA / POPIA.
 
 **ConsentBanner (`components/privacy/ConsentBanner.tsx`)**: a `motion.aside role="dialog"` that slides up when `!resolved || open`. Two views: the **summary** (three actions: "Reject non-essential" → `save(DEFAULT_REJECTED,"withdraw")`, "Customise", "Accept all" → `save(ACCEPT_ALL,"grant")`) and the **customise** panel (per-category toggles from `CATEGORY_ORDER`, necessary disabled/always-on, each with an expandable `<details>` listing the actual cookies; "Save preferences" → `save(draft,"update")`). Links to `/legal/cookies` and `/legal/privacy`.
 
-**Consent audit log (`lib/privacy/log.ts`)**: `logConsent({ userId?, action, payload })` writes a `ConsentLog` row with the request IP (`x-forwarded-for` first hop, else `x-real-ip`) and user-agent. For anonymous consent it stores a **SHA-256 hash of `ip|ua` as `clientId`** (pseudonymous, no raw PII tied to the record); for signed-in users it stores `userId` and null clientId. `action ∈ {grant, withdraw, update, accept_terms, accept_privacy}`; `policyVer` stamped.
+**Consent record in the database (`lib/privacy/log.ts`)**: `logConsent({ userId?, action, payload })` writes a `ConsentLog` row with exactly four fields: `userId` (or `null`), `action`, `payload` and `policyVer` (the cookie policy's version); the table adds the id and the time. It reads no request header and names no other column, so `clientId`, `ipAddress` and `userAgent` are empty in every row it writes, for a banner answer and for an acceptance alike. `action ∈ {grant, withdraw, update, accept_terms, accept_privacy}`.
 
-**`POST /api/privacy/consent`**: validates the action against the allowed set and that `choices` is an object, resolves the (optional) session, and `logConsent`s. Always safe (500 on unexpected error, but never throws to the client UI).
+**`POST /api/privacy/consent`**: first `isSameOrigin(request.headers)`: another origin gets 403 with the fixed words and nothing else is done; a request that names no origin passes. Then the limiter `privacy-consent` by network address (429), which is not saved with the choice. Then the body: at most 1,000 characters, exactly `action` (grant, withdraw or update) and `choices` (`necessary` true, `functional` and `analytics` booleans), else 400. It resolves the (optional) session and `logConsent`s. 500 with a fixed message on an unexpected error.
 
 **DSAR** (data-subject access requests): export via `GET /api/recruiter/data` (§17.4), erasure via `DELETE /api/recruiter/account` (§17.4).
 
@@ -2531,33 +2531,20 @@ export function inventoryByCategory(category: CookieCategory): readonly CookieEn
 ### `src/lib/privacy/log.ts`
 
 ```typescript
-import { createHash } from "node:crypto";
-import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { COOKIE_POLICY_VERSION } from "./policy";
 export type ConsentActionKind = "grant" | "withdraw" | "update" | "accept_terms" | "accept_privacy";
-function hashedClientId(ip: string | null, ua: string | null): string {
-  return createHash("sha256")
-    .update(`${ip ?? "unknown"}|${ua ?? "unknown"}`)
-    .digest("hex");
-}
 export async function logConsent(args: {
   userId?: string | null;
   action: ConsentActionKind;
   payload: unknown;
 }): Promise<void> {
-  const hdrs = await headers();
-  const ip = hdrs.get("x-forwarded-for")?.split(",")[0]?.trim() ?? hdrs.get("x-real-ip") ?? null;
-  const ua = hdrs.get("user-agent");
   await db.consentLog.create({
     data: {
       userId: args.userId ?? null,
-      clientId: args.userId ? null : hashedClientId(ip, ua),
       action: args.action,
       payload: args.payload as object,
       policyVer: COOKIE_POLICY_VERSION,
-      ipAddress: ip ?? null,
-      userAgent: ua ?? null,
     },
   });
 }
@@ -2566,7 +2553,7 @@ export async function logConsent(args: {
 ### `src/lib/privacy/policy.ts`
 
 ```typescript
-export const PRIVACY_POLICY_VERSION = "2026-06-23.v1";
+export const PRIVACY_POLICY_VERSION = "2026-12-27.v6";
 export const COOKIE_POLICY_VERSION = "2026-06-23.v1";
 export const TERMS_VERSION = "2026-06-23.v1";
 export const DATA_CONTROLLER = {
@@ -9451,14 +9438,15 @@ export default function CookiePage(): React.ReactElement {
 ```tsx
 import type { Metadata } from "next";
 import { LegalLayout } from "@/components/legal/LegalLayout";
-import { DATA_CONTROLLER, DATA_RETENTION_DAYS, PRIVACY_POLICY_VERSION } from "@/lib/privacy/policy";
+import { DATA_CONTROLLER, PRIVACY_POLICY_VERSION } from "@/lib/privacy/policy";
+const SINCE = "27 December 2026";
 export const metadata: Metadata = {
   title: "Privacy Policy",
   description: "How Mzwakhe Mokhatla handles personal data on this site.",
 };
 export default function PrivacyPage(): React.ReactElement {
   return (
-    <LegalLayout title="Privacy Policy" version={PRIVACY_POLICY_VERSION} updatedAt="23 June 2026">
+    <LegalLayout title="Privacy Policy" version={PRIVACY_POLICY_VERSION} updatedAt={SINCE}>
       <h2>Who I am</h2>
       <p>
         This site is operated personally by <strong>{DATA_CONTROLLER.name}</strong>, based in{" "}
@@ -9481,12 +9469,23 @@ export default function PrivacyPage(): React.ReactElement {
           session token after verification so you stay signed in.
         </li>
         <li>
-          <strong>Technical metadata</strong>, IP address and user-agent of the device that signed
-          in, captured for fraud prevention and audit logs.
+          <strong>Technical metadata</strong>, the IP address and user-agent of the device that
+          signed in, kept with that sign-in for fraud prevention.
         </li>
         <li>
-          <strong>Consent records</strong>, your cookie choices and policy acceptance, so I can
-          prove consent was given (GDPR Article 7).
+          <strong>Consent records</strong>: when you answer the cookie banner, or accept the Terms
+          and this policy, I keep what you chose or accepted, what kind of answer it was, the policy
+          version, the time, your account if you were signed in and, for an acceptance made through
+          guest or executive entry, which of those two you used. From {SINCE}, a new record holds no
+          network address and no browser details. I keep these as a record of consent (GDPR Article
+          7). A record made while you are signed out does not say who made it. Saving a banner
+          answer also counts attempts by network address for a short time, to stop abuse; that count
+          is not part of the record.
+          <p>
+            Records saved on or before {SINCE} may still hold your network address, your browser
+            details and, if you were signed out, a code made from the two. These have not yet been
+            removed.
+          </p>
         </li>
       </ul>
       <p>
@@ -9501,8 +9500,8 @@ export default function PrivacyPage(): React.ReactElement {
           take a step toward a hiring conversation.
         </li>
         <li>
-          <strong>Legitimate interest</strong> (Art. 6(1)(f)), fraud prevention and audit logs of
-          who accessed the CV.
+          <strong>Legitimate interest</strong> (Art. 6(1)(f)), fraud prevention, and anonymous
+          cookieless performance monitoring (Vercel Speed Insights).
         </li>
         <li>
           <strong>Consent</strong> (Art. 6(1)(a)), non-essential cookies and any future analytics.
@@ -9529,10 +9528,9 @@ export default function PrivacyPage(): React.ReactElement {
 
       <h2>Retention</h2>
       <p>
-        Recruiter accounts are kept for {DATA_RETENTION_DAYS} days from your last sign-in and are
-        then either deleted or anonymised, unless you ask me to delete them sooner. Audit logs
-        (sign-ins, consent events) are kept for 24 months for security and legal reasons, then
-        deleted.
+        An account is kept until you delete it or ask me to delete it. Its sign-ins and the consent
+        records linked to it go with it. Consent records that are not linked to an account are kept
+        with no end date. None of these is deleted by age.
       </p>
 
       <h2>Your rights</h2>
@@ -9572,8 +9570,8 @@ export default function PrivacyPage(): React.ReactElement {
 
       <h2>Changes to this policy</h2>
       <p>
-        When this policy changes materially, the version string at the top of the page is bumped and
-        you will be asked to re-confirm consent on your next visit.
+        When this policy changes materially, the version at the top of the page changes. A new
+        version of this policy does not by itself bring back the cookie banner.
       </p>
     </LegalLayout>
   );
