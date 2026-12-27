@@ -1,7 +1,7 @@
 "use client";
 import Script from "next/script";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useConsent } from "@/components/privacy/ConsentProvider";
 import { isGranted } from "@/lib/privacy/consent";
 import {
@@ -20,7 +20,8 @@ export function GoogleAnalytics({ nonce }: GoogleAnalyticsProps): React.ReactEle
   const { record } = useConsent();
   const pathname = usePathname();
   const granted = isGaConfigured() && isGranted(record, "analytics");
-  const active = granted && !PAGES_WITHOUT.has(pathname);
+  const [beganWithout] = useState(() => PAGES_WITHOUT.has(pathname));
+  const active = granted && !beganWithout && !PAGES_WITHOUT.has(pathname);
   const everGranted = useRef(false);
   const firstView = useRef(true);
 
