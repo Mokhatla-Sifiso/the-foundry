@@ -25,7 +25,7 @@ export function Approved({ account, onSignOut, onDeleted }: ApprovedProps): Reac
     if (
       typeof window !== "undefined" &&
       !window.confirm(
-        "Delete your account and all data we hold? This can't be undone. You'll need to request access again to download the CV.",
+        "Delete your account? This can't be undone. Access requests you sent are not deleted with it: to have them deleted, email the address in the Privacy Policy. You'll need to request access again to download the CV.",
       )
     ) {
       return;
@@ -36,7 +36,7 @@ export function Approved({ account, onSignOut, onDeleted }: ApprovedProps): Reac
       method: "DELETE",
     });
     if (!res.ok) return;
-    toast.success("Your account and data were deleted.");
+    toast.success("Your account was deleted.");
     if (onDeleted) onDeleted();
     else onSignOut();
   };
@@ -87,6 +87,10 @@ export function Approved({ account, onSignOut, onDeleted }: ApprovedProps): Reac
         <p>
           Under GDPR and similar laws you can ask me for a copy of everything I hold about you or to
           delete it entirely.
+        </p>
+        <p>
+          The buttons below do not yet cover everything, such as access requests: for the rest,
+          email the address in the Privacy Policy.
         </p>
         <div className="privacy-tools-actions">
           <button type="button" className="signout" onClick={handleExport}>
