@@ -2470,7 +2470,7 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
     category: "necessary",
     party: "first",
     purpose:
-      "Identifies your authenticated session after sign-in so you don't have to verify your email on every request.",
+      "Identifies your authenticated session after sign-in so you don't have to verify your email on every request. On this site the name may begin with __Secure-.",
     duration: "14 days",
   },
   {
@@ -2553,7 +2553,7 @@ export async function logConsent(args: {
 ### `src/lib/privacy/policy.ts`
 
 ```typescript
-export const PRIVACY_POLICY_VERSION = "2026-12-27.v6";
+export const PRIVACY_POLICY_VERSION = "2026-12-27.v7";
 export const COOKIE_POLICY_VERSION = "2026-06-23.v1";
 export const TERMS_VERSION = "2026-06-23.v1";
 export const DATA_CONTROLLER = {
@@ -4438,7 +4438,7 @@ export function Approved({ account, onSignOut, onDeleted }: ApprovedProps): Reac
     if (
       typeof window !== "undefined" &&
       !window.confirm(
-        "Delete your account and all data we hold? This can't be undone. You'll need to request access again to download the CV.",
+        "Delete your account? This can't be undone. Access requests you sent are not deleted with it: to have them deleted, email the address in the Privacy Policy. You'll need to request access again to download the CV.",
       )
     ) {
       return;
@@ -4449,7 +4449,7 @@ export function Approved({ account, onSignOut, onDeleted }: ApprovedProps): Reac
       method: "DELETE",
     });
     if (!res.ok) return;
-    toast.success("Your account and data were deleted.");
+    toast.success("Your account was deleted.");
     if (onDeleted) onDeleted();
     else onSignOut();
   };
@@ -4500,6 +4500,10 @@ export function Approved({ account, onSignOut, onDeleted }: ApprovedProps): Reac
         <p>
           Under GDPR and similar laws you can ask me for a copy of everything I hold about you or to
           delete it entirely.
+        </p>
+        <p>
+          The buttons below do not yet cover everything, such as access requests: for the rest,
+          email the address in the Privacy Policy.
         </p>
         <div className="privacy-tools-actions">
           <button type="button" className="signout" onClick={handleExport}>
@@ -9440,13 +9444,15 @@ import type { Metadata } from "next";
 import { LegalLayout } from "@/components/legal/LegalLayout";
 import { DATA_CONTROLLER, PRIVACY_POLICY_VERSION } from "@/lib/privacy/policy";
 const SINCE = "27 December 2026";
+const ASKED = "27 December 2026";
+const UPDATED = "27 December 2026";
 export const metadata: Metadata = {
   title: "Privacy Policy",
   description: "How Mzwakhe Mokhatla handles personal data on this site.",
 };
 export default function PrivacyPage(): React.ReactElement {
   return (
-    <LegalLayout title="Privacy Policy" version={PRIVACY_POLICY_VERSION} updatedAt={SINCE}>
+    <LegalLayout title="Privacy Policy" version={PRIVACY_POLICY_VERSION} updatedAt={UPDATED}>
       <h2>Who I am</h2>
       <p>
         This site is operated personally by <strong>{DATA_CONTROLLER.name}</strong>, based in{" "}
@@ -9463,6 +9469,19 @@ export default function PrivacyPage(): React.ReactElement {
         <li>
           <strong>Account details</strong>, your full name, work email, company, role you&apos;re
           hiring for, and a company website / LinkedIn URL. You give this when you request access.
+        </li>
+        <li>
+          <strong>Access requests</strong>: when you ask for access through guest or executive
+          entry, I keep your name, your email, what you asked for, your message, when you sent it,
+          and what I decided and when. I use these to answer you. From {ASKED}, no network address
+          or browser details are saved with a request. Requests sent on or before {ASKED} may still
+          hold them; these have not yet been removed. A request stays until you ask me to delete it.
+        </li>
+        <li>
+          <strong>Contact messages</strong>: when you use the contact form, your name, your email,
+          what it is about and your message are emailed to me. The site does not save them in its
+          database. I keep the email until I delete it; ask me and I will. Sending one counts
+          attempts by network address for a short time, to stop abuse.
         </li>
         <li>
           <strong>Authentication data</strong>, a one-time code emailed to your inbox, plus a
@@ -9498,12 +9517,14 @@ export default function PrivacyPage(): React.ReactElement {
       <h2>Lawful basis</h2>
       <ul>
         <li>
-          <strong>Contract / pre-contract</strong> (GDPR Art. 6(1)(b)), you provide your details to
-          take a step toward a hiring conversation.
+          <strong>Contract / pre-contract</strong> (GDPR Art. 6(1)(b)), you give your details, at
+          sign-up or in an access request, to take a step toward a hiring conversation or to get the
+          access you ask for.
         </li>
         <li>
-          <strong>Legitimate interest</strong> (Art. 6(1)(f)), fraud prevention, and anonymous
-          cookieless performance monitoring (Vercel Speed Insights).
+          <strong>Legitimate interest</strong> (Art. 6(1)(f)), fraud prevention, answering the
+          messages you send me, and anonymous cookieless performance monitoring (Vercel Speed
+          Insights).
         </li>
         <li>
           <strong>Consent</strong> (Art. 6(1)(a)), non-essential cookies and any future analytics.
@@ -9513,8 +9534,8 @@ export default function PrivacyPage(): React.ReactElement {
       <h2>Who processes the data with me</h2>
       <ul>
         <li>
-          <strong>Neon</strong> (Postgres database, EU-West-2), stores user records and consent
-          logs.
+          <strong>Neon</strong> (Postgres database), stores user records, access requests and
+          consent logs.
         </li>
         <li>
           <strong>Resend</strong>, delivers the one-time verification code to your inbox.
@@ -9532,23 +9553,27 @@ export default function PrivacyPage(): React.ReactElement {
       <p>
         An account is kept until you delete it or ask me to delete it. Its sign-ins and the consent
         records linked to it go with it. Consent records that are not linked to an account are kept
-        with no end date. None of these is deleted by age.
+        with no end date. None of these is deleted by age. A sign-in that has run out may be removed
+        if its browser comes back with it.
       </p>
 
       <h2>Your rights</h2>
       <p>Under GDPR and similar laws (UK GDPR, POPIA, CCPA), you have the right to:</p>
       <ul>
         <li>
-          <strong>Access</strong>, export everything I hold about you as JSON via{" "}
-          <code>/recruiter</code> → &ldquo;Export my data&rdquo;.
+          <strong>Access</strong>, export your account data as JSON via <code>/recruiter</code> →
+          &ldquo;Export my data&rdquo;. That file does not hold everything: access requests, contact
+          messages and a launch update sign-up are not in it, and older records may hold details it
+          leaves out. Email me and I will send you the rest.
         </li>
         <li>
           <strong>Rectification</strong>, update your name, company, role, and URL by going through
           sign-up again with the same email.
         </li>
         <li>
-          <strong>Erasure</strong>, delete your account and all associated profile data via{" "}
-          <code>/recruiter</code> → &ldquo;Delete my account&rdquo;.
+          <strong>Erasure</strong>, delete your account and the profile data with it via{" "}
+          <code>/recruiter</code> → &ldquo;Delete my account&rdquo;. Access requests, contact
+          messages and a launch update sign-up do not go with it: email me and I will delete them.
         </li>
         <li>
           <strong>Withdraw consent</strong>, reopen the cookie banner at any time from the footer.
@@ -9565,9 +9590,9 @@ export default function PrivacyPage(): React.ReactElement {
 
       <h2>International transfers</h2>
       <p>
-        Data is processed primarily in the EU (Neon EU-West-2, Resend EU region) and may transit
-        through Vercel&apos;s global edge network. Standard contractual clauses (or the equivalent
-        transfer mechanism) are in place with each processor.
+        My database is kept by Neon. The site&apos;s own code runs on Vercel in Washington, D.C.,
+        United States, and traffic may pass through Vercel&apos;s network in other places. Standard
+        contractual clauses (or the equivalent transfer mechanism) are in place with each processor.
       </p>
 
       <h2>Changes to this policy</h2>
