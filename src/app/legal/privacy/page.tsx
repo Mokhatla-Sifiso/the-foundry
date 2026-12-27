@@ -36,14 +36,16 @@ export default function PrivacyPage(): React.ReactElement {
           signed in, kept with that sign-in for fraud prevention.
         </li>
         <li>
-          <strong>Consent records</strong>: when you answer the cookie banner, or accept the Terms
-          and this policy, I keep what you chose or accepted, what kind of answer it was, the policy
-          version, the time, your account if you were signed in and, for an acceptance made through
-          guest or executive entry, which of those two you used. From {SINCE}, a new record holds no
-          network address and no browser details. I keep these as a record of consent (GDPR Article
-          7). A record made while you are signed out does not say who made it. Saving a banner
-          answer also counts attempts by network address for a short time, to stop abuse; that count
-          is not part of the record.
+          <p>
+            <strong>Consent records</strong>: when you answer the cookie banner, or accept the Terms
+            and this policy, I keep what you chose or accepted, what kind of answer it was, the
+            policy version, the time, your account if you were signed in and, for an acceptance made
+            through guest or executive entry, which of those two you used. From {SINCE}, a new
+            record holds no network address and no browser details. I keep these as a record of
+            consent (GDPR Article 7). A record made while you are signed out does not say who made
+            it. Saving a banner answer also counts attempts by network address for a short time, to
+            stop abuse; that count is not part of the record.
+          </p>
           <p>
             Records saved on or before {SINCE} may still hold your network address, your browser
             details and, if you were signed out, a code made from the two. These have not yet been
