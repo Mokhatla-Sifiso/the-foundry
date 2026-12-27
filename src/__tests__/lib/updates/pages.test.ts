@@ -42,8 +42,8 @@ describe("confirmView", () => {
 
   it.each([
     { status: "invalid" },
-    {},
     { token: "short" },
+    { token: "" },
     { status: "limited" },
     { token: [TOKEN.slice(1), TOKEN] },
   ])("treats %p as a link that does not work", (params) => {
@@ -80,7 +80,7 @@ describe("unsubscribeView", () => {
     });
   });
 
-  it.each([{ status: "invalid" }, {}, { token: "short" }])(
+  it.each([{ status: "invalid" }, { token: "short" }, { token: "" }, { status: "error" }])(
     "reassures for a link that does not work: %p",
     (params) => {
       expect(unsubscribeView(params)).toMatchObject({
@@ -90,4 +90,31 @@ describe("unsubscribeView", () => {
       });
     },
   );
+});
+
+describe("a launch update page without a link and without a status", () => {
+  it.each([
+    [
+      confirmView,
+      "This page needs the link from the email. If you haven't pressed Confirm yet, open the link in the email again.",
+    ],
+    [
+      unsubscribeView,
+      "This page needs the link from the email. If you haven't unsubscribed yet, your address may still be on the list; open the link in the email again.",
+    ],
+  ])("asks for the link in the email: %p", (view, body) => {
+    expect(view({})).toEqual({
+      icon: "mail",
+      muted: true,
+      title: "Open the link in your email again",
+      body,
+      action: {
+        kind: "link",
+        href: "/",
+        label: "Back to the site",
+        icon: "arrow",
+        primary: false,
+      },
+    });
+  });
 });
