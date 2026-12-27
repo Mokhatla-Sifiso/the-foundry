@@ -407,6 +407,7 @@ describe("the database the migration check works on", () => {
       PGUSER: "someone",
       PGPASSWORD: "secret",
       PGDATABASE: "live",
+      PGAPPNAME: "someone",
     };
   };
 
