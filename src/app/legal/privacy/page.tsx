@@ -208,7 +208,8 @@ export default function PrivacyPage(): React.ReactElement {
           are not deleted with your account either, because they are not linked to it.
         </li>
         <li>
-          <strong>Withdraw consent</strong>, reopen the cookie banner at any time from the footer.
+          <strong>Withdraw consent</strong>, reopen the cookie banner at any time with &ldquo;Cookie
+          preferences&rdquo; at the bottom of any page.
         </li>
         <li>
           <strong>Object / restrict</strong>, email me and I&apos;ll comply within 30 days (usually

@@ -50,8 +50,8 @@ describe("Privacy Policy: the attempt counters", () => {
 });
 
 describe("Privacy Policy: consent records", () => {
-  it("carries the tenth version, named for a day from 27 December 2026 on", () => {
-    expect([Number(NUMBER), NAMED >= "2026-12-27"]).toEqual([10, true]);
+  it("carries the eleventh version, named for a day from 27 December 2026 on", () => {
+    expect([Number(NUMBER), NAMED >= "2026-12-27"]).toEqual([11, true]);
   });
 
   it("says what a consent record holds, and what one saved earlier may still hold", () => {
@@ -159,5 +159,16 @@ describe("Privacy Policy: accounts and sign-ins", () => {
       ) ?? [];
     expect(before).toBe(day);
     expect(Date.parse(`${day} UTC`)).toBeGreaterThanOrEqual(Date.UTC(2026, 11, 27));
+  });
+});
+
+describe("Privacy Policy: taking consent back", () => {
+  it("says where the cookie banner is opened again", () => {
+    const { container } = render(<PrivacyPage />);
+    const text = (container.textContent ?? "").replace(/[“”]/g, '"');
+    expect(text).toContain(
+      'Withdraw consent, reopen the cookie banner at any time with "Cookie preferences" at the bottom of any page.',
+    );
+    expect(text).not.toContain("from the footer");
   });
 });
