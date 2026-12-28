@@ -71,6 +71,7 @@ The project is intentionally comment-free across every source file, apart from t
 - **jest `^30`** + `jest-environment-jsdom` + Testing Library (`@testing-library/react|dom|jest-dom|user-event`), `next/jest`.
 - **eslint `^9`** + `eslint-config-next@16.5.3` (flat config).
 - **@playwright/test `1.63.0`** + **@axe-core/playwright `4.13.0`**: browser and accessibility tests.
+- **@lhci/cli `0.18.0`**: Lighthouse limits for page speed and script size.
 - **prettier `^3.8.4`** (printWidth 100, double quotes, trailing commas all, semicolons).
 - **tsx `^4`** (seed runner), **ts-node**, **dotenv `^17`**.
 
@@ -131,6 +132,7 @@ the-foundry/
 ├─ eslint.config.mjs  next.config.ts  postcss.config.mjs
 ├─ jest.config.ts  jest.setup.ts   test config + jsdom shims
 ├─ playwright.config.ts            browser test settings
+├─ lighthouserc.cjs                page speed limits
 ├─ e2e/{pages.spec.ts,serve.mjs}   browser tests and their https test server
 ├─ next-env.d.ts  tsconfig.json  package.json
 ├─ prisma.config.ts                Prisma 7 config (schema path, datasource, seed)
@@ -600,6 +602,7 @@ Enterprise-grade consent + data-subject rights, tuned for GDPR / CCPA / POPIA.
 - **`__mocks__/framer-motion.tsx`**: replaces `motion.*` with plain elements (strips animation props) so components render deterministically; `__mocks__/lenis.ts`: no-op.
 - **22 suites / 102 tests** mirror `src/` under `src/__tests__/…`, covering `lib` (colors, constants, recruiter validation), `hooks` (useInView, useTheme), components (Loader, ThemeScript, Nav/Menu, the recruiter components incl. Otp/SignUp/Screening/Approved/Gate/Field/Dots, and the section peak behavior in `AISection.peak.test.tsx`), and app (layout, page, recruiter-page). All 102 pass on the current tree.
 - **Browser tests** (`npm run e2e`): `playwright.config.ts`, `e2e/pages.spec.ts` and `e2e/serve.mjs`; Jest leaves `e2e/` out.
+- **Page speed** (`npm run lighthouse`): `lighthouserc.cjs` holds the limits for three pages.
 
 ---
 
@@ -614,7 +617,7 @@ Enterprise-grade consent + data-subject rights, tuned for GDPR / CCPA / POPIA.
 
 ## 23. CI/CD (`.github/workflows/ci.yml`)
 
-On every push to `main` and on every pull request, whatever its target, six jobs run, and on a pull request a seventh (below). The `ci` job (Ubuntu, the Node version in `.nvmrc`, npm cache, 10-min timeout) runs, in order: `npm ci` → `npx tsc --noEmit` → `npm run lint` → `npm run format:check` → `npm run test:coverage` (enforces the lib/hooks gates) → `npm run build`. The `secret-scan` job calls `.github/workflows/secret-scan.yml` and the `static-analysis` job `.github/workflows/static-analysis.yml`. A newer run cancels an older one on the same pull request; a run on `main` is never cancelled by a newer one. Every action in the three files is fixed to a full commit with a version label, each checkout step leaves no token behind, and the three workflows have `permissions: contents: read`. The `browser-tests` job ("Browser tests") opens the build of the `ci` job in Chromium, WebKit, Firefox and a phone size with `npm run e2e`; what it asks of a page is in the readme.
+On every push to `main` and on every pull request, whatever its target, seven jobs run, and on a pull request an eighth (below). The `ci` job (Ubuntu, the Node version in `.nvmrc`, npm cache, 10-min timeout) runs, in order: `npm ci` → `npx tsc --noEmit` → `npm run lint` → `npm run format:check` → `npm run test:coverage` (enforces the lib/hooks gates) → `npm run build`. The `secret-scan` job calls `.github/workflows/secret-scan.yml` and the `static-analysis` job `.github/workflows/static-analysis.yml`. A newer run cancels an older one on the same pull request; a run on `main` is never cancelled by a newer one. Every action in the three files is fixed to a full commit with a version label, each checkout step leaves no token behind, and the three workflows have `permissions: contents: read`. The `browser-tests` job ("Browser tests") opens the build of the `ci` job in Chromium, WebKit, Firefox and a phone size with `npm run e2e`; what it asks of a page is in the readme. The `page-speed` job ("Page speed") measures the same build with `npm run lighthouse` and keeps the reports with the run for 7 days.
 
 The secret scan reads the text files of each change, in its commits and only those: a pull request from its base to its head, a push to `main` from the commit before it to the new one. It prints how many commits it reads and fails on none, on a finding, and on a scan that does not finish. It fetches gitleaks 8.30.1 on the runner and checks it against a fixed checksum before unpacking. It runs with the scanner's built-in rules only: a `.gitleaks.toml`, a `.gitleaksignore` or a `.gitattributes` anywhere in the repository, or the variables `GITLEAKS_CONFIG` and `GITLEAKS_CONFIG_TOML`, fail the job, because each could hide a line from the scan. Before it reads the change, each run proves on a throwaway repository that the scanner, with those rules, catches a made-up key in the form of a GitHub token: in the last commit, in an earlier commit taken out again, typed in while making a merge commit, and in that repository's whole history, while the same history without the key passes. The made-up key is joined from two halves while the job runs, so no file holds it whole. For a finding, the log names the rule, file, line and commit, and leaves out the value found in the file; a key placed in the name of a file would show. Not read for secrets: the paths the built-in list skips (among them `package-lock.json`, `node_modules`, pictures, fonts, PDF and office files), any other file git treats as binary, commit messages and the text of pull requests. The history of the project as a whole is not scanned by this job.
 
@@ -706,6 +709,7 @@ Useful: `npm run typecheck`, `npm run test`, `npm run test:coverage`, `npm run l
 - `src/components/{Loader,ThemeScript}.tsx`: loader lifecycle, anti-flash theme script.
 - `src/app/*`: layout, page, error, robots, sitemap, globals.css, legal/_, recruiter/_, api/\*\*.
 - `playwright.config.ts`, `e2e/pages.spec.ts`, `e2e/serve.mjs`: browser test settings, the tests, and the https server in front of the built site.
+- `lighthouserc.cjs`: the pages measured and their limits.
 
 ---
 
