@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { auth } from "./server";
+import { isGiven } from "./validation";
 export type SessionContext = {
   userId: string;
   email: string;
@@ -16,6 +17,7 @@ export async function getSessionContext(): Promise<SessionContext | null> {
   const hdrs = await headers();
   const session = await auth.api.getSession({ headers: hdrs });
   if (!session?.user) return null;
+  if (!isGiven(session.user.id) || !isGiven(session.user.email)) return null;
   const isAdmin = await isWhitelisted(session.user.email);
   return {
     userId: session.user.id,

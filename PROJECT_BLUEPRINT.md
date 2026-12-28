@@ -1890,6 +1890,7 @@ function pickErrorMessage(body: unknown, status: number): string {
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { auth } from "./server";
+import { isGiven } from "./validation";
 export type SessionContext = {
   userId: string;
   email: string;
@@ -1905,6 +1906,7 @@ export async function getSessionContext(): Promise<SessionContext | null> {
   const hdrs = await headers();
   const session = await auth.api.getSession({ headers: hdrs });
   if (!session?.user) return null;
+  if (!isGiven(session.user.id) || !isGiven(session.user.email)) return null;
   const isAdmin = await isWhitelisted(session.user.email);
   return {
     userId: session.user.id,
@@ -6591,9 +6593,19 @@ export async function POST(request: Request): Promise<Response> {
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth/server";
-import { db } from "@/lib/db";
 import { getSessionContext } from "@/lib/auth/admin";
+import { deleteAccount } from "@/lib/auth/delete-account";
 import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
+const SIGNED_OUT = { message: "Sign in required." };
+const STANDING = {
+  message: "That didn't work, so nothing was deleted. Please try again.",
+  state: "standing",
+};
+const UNKNOWN = {
+  message:
+    "I can't tell whether your account was deleted. Wait a minute, then reload this page. If your account still shows, try again. If you're asked to sign in, it was most likely deleted. To be sure, write to the address in the Privacy Policy. Requesting access again would make a new account.",
+  state: "unknown",
+};
 export async function DELETE(request: Request): Promise<Response> {
   try {
     if (!isSameOrigin(request.headers)) {
@@ -6601,7 +6613,7 @@ export async function DELETE(request: Request): Promise<Response> {
     }
     const ctx = await getSessionContext();
     if (!ctx) {
-      return NextResponse.json({ message: "Sign in required." }, { status: 401 });
+      return NextResponse.json(SIGNED_OUT, { status: 401 });
     }
     if (ctx.isAdmin) {
       return NextResponse.json(
@@ -6612,17 +6624,17 @@ export async function DELETE(request: Request): Promise<Response> {
         { status: 403 },
       );
     }
-    await db.$transaction([
-      db.accessRequest.deleteMany({ where: { email: ctx.email } }),
-      db.user.delete({ where: { id: ctx.userId } }),
-    ]);
+    const outcome = await deleteAccount(ctx.userId, ctx.email);
+    if (outcome === "refused") return NextResponse.json(SIGNED_OUT, { status: 401 });
+    if (outcome === "standing") return NextResponse.json(STANDING, { status: 500 });
+    if (outcome === "unknown") return NextResponse.json(UNKNOWN, { status: 500 });
     try {
       await auth.api.signOut({ headers: await headers() });
     } catch {}
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("[recruiter/account] delete failed", err);
-    return NextResponse.json({ message: "Could not delete account." }, { status: 500 });
+    return NextResponse.json(UNKNOWN, { status: 500 });
   }
 }
 ```

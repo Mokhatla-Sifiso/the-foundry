@@ -1,5 +1,8 @@
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const MAX_EMAIL_LENGTH = 254;
+export function isGiven(value: unknown): value is string {
+  return typeof value === "string" && value.trim() !== "";
+}
 const FREE_DOMAINS = new Set([
   "gmail.com",
   "googlemail.com",
