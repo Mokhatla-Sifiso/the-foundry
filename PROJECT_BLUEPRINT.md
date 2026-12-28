@@ -545,9 +545,9 @@ Enterprise-grade consent + data-subject rights, tuned for GDPR / CCPA / POPIA.
 
 **Cookie inventory (`lib/privacy/cookies.ts`)**: `CookieCategory = "necessary" | "functional" | "analytics"`. `COOKIE_INVENTORY` documents each real cookie/storage item: `better-auth.session_token` (necessary, 14d), `consent` (necessary, 12mo), `studio-theme` (functional, localStorage). `CATEGORY_META` gives label/description/`alwaysOn` per category (necessary alwaysOn); `CATEGORY_ORDER`; `inventoryByCategory()`.
 
-**Consent record (`lib/privacy/consent.ts`)**: the `consent` cookie stores `{ v, ts, choices:{necessary:true, functional, analytics} }`, URI-encoded JSON, `Max-Age = 1 year`. `parseConsent` returns `null` if the version doesn't match the current policy (so a policy bump re-prompts everyone). `serializeConsent` stamps the current version + `Date.now()`. `DEFAULT_REJECTED` (only necessary) / `ACCEPT_ALL`. `isGranted(record, category)`: necessary always true.
+**Consent record (`lib/privacy/consent.ts`)**: the `consent` cookie stores `{ v, ts, choices:{necessary:true, functional, analytics} }`, URI-encoded JSON, `Max-Age = 1 year`. `parseConsent` returns `null` if the version doesn't match the current policy (so a policy bump re-prompts everyone). `serializeConsent` stamps the current version + `Date.now()`. `DEFAULT_REJECTED` (only necessary) / `ACCEPT_ALL`. `isGranted(record, category)`: necessary always true. `savedAnswer()` is the raw text of the cookie, or `null`. By Google's guide, its script reads `ga-disable-<ID>` before it sets a cookie or sends data: `beginGa()` gives it a getter that is `true` unless the saved answer is letter for letter the one the page began with, and that one allows analytics. Without a saved yes, `clearGaCookies()` removes Google's cookies at every load, on the host name and each name above it.
 
-**ConsentProvider (`components/privacy/ConsentProvider.tsx`)**: React context. On mount reads + parses the cookie; `resolved` is true only if a valid record exists (else the banner shows). `save(choices, action)` writes the cookie (`SameSite=Lax`, `Secure` on https), updates state, closes the banner, and **fires `POST /api/privacy/consent`** to audit-log the choice. `reopen()/close()` control the "Cookie preferences" re-open path. A `NOOP_CONSENT` fallback keeps `useConsent()` safe outside the provider.
+**ConsentProvider (`components/privacy/ConsentProvider.tsx`)**: React context. Reads + parses the cookie each time it is drawn, so the answer given last, in whichever tab, is the one shown; `resolved` is true only if a valid record exists (else the banner shows). `save(choices, action)` writes the cookie (`SameSite=Lax`, `Secure` on https), updates state, closes the banner, and **fires `POST /api/privacy/consent`** to audit-log the choice. `reopen()/close()` control the "Cookie preferences" re-open path. A `NOOP_CONSENT` fallback keeps `useConsent()` safe outside the provider.
 
 **CookiePreferences (`components/privacy/CookiePreferences.tsx`)**: one quiet button at the end of every page that calls `reopen()`. The layout renders it once; `consent.css` hides it where the page has its footer, which has a button of its own.
 
@@ -586,7 +586,7 @@ Enterprise-grade consent + data-subject rights, tuned for GDPR / CCPA / POPIA.
 
 ## 21. Testing
 
-- **`jest.config.ts`** via `next/jest`: `testEnvironment: jsdom`, `coverageProvider: v8`, `setupFilesAfterEach: jest.setup.ts`, `moduleNameMapper @/ → src/`. Coverage is **collected from `src/lib/**`and`src/hooks/**`** with **gates: lib & hooks ≥ 80% lines/statements/functions, ≥ 70% branches** (global thresholds 0: the point is to gate the pure logic, not the presentational components).
+- **`jest.config.ts`** via `next/jest`: `testEnvironment: jsdom` (files named `*.node.test.ts` run in Node, files named `*.www.test.tsx` on a made-up address that begins with `www.`), `coverageProvider: v8`, `setupFilesAfterEach: jest.setup.ts`, `moduleNameMapper @/ → src/`. Coverage is **collected from `src/lib/**`and`src/hooks/**`** with **gates: lib & hooks ≥ 80% lines/statements/functions, ≥ 70% branches** (global thresholds 0: the point is to gate the pure logic, not the presentational components).
 - **`jest.setup.ts`**: imports `@testing-library/jest-dom` and shims `matchMedia`, `IntersectionObserver`, `ResizeObserver` for jsdom.
 - **`__mocks__/framer-motion.tsx`**: replaces `motion.*` with plain elements (strips animation props) so components render deterministically; `__mocks__/lenis.ts`: no-op.
 - **22 suites / 102 tests** mirror `src/` under `src/__tests__/…`, covering `lib` (colors, constants, recruiter validation), `hooks` (useInView, useTheme), components (Loader, ThemeScript, Nav/Menu, the recruiter components incl. Otp/SignUp/Screening/Approved/Gate/Field/Dots, and the section peak behavior in `AISection.peak.test.tsx`), and app (layout, page, recruiter-page). All 102 pass on the current tree.
@@ -2564,7 +2564,7 @@ export async function logConsent(args: {
 ### `src/lib/privacy/policy.ts`
 
 ```typescript
-export const PRIVACY_POLICY_VERSION = "2026-12-27.v11";
+export const PRIVACY_POLICY_VERSION = "2026-12-28.v12";
 export const COOKIE_POLICY_VERSION = "2026-06-23.v1";
 export const TERMS_VERSION = "2026-06-23.v1";
 export const DATA_CONTROLLER = {
@@ -9452,7 +9452,7 @@ export const metadata: Metadata = {
 };
 export default function CookiePage(): React.ReactElement {
   return (
-    <LegalLayout title="Cookie Policy" version={COOKIE_POLICY_VERSION} updatedAt="27 December 2026">
+    <LegalLayout title="Cookie Policy" version={COOKIE_POLICY_VERSION} updatedAt="28 December 2026">
       <h2>About this list</h2>
       <p>
         Every cookie and browser-storage key this site sets is listed below. The list is rendered
@@ -9523,7 +9523,7 @@ import { DATA_CONTROLLER, PRIVACY_POLICY_VERSION } from "@/lib/privacy/policy";
 const SINCE = "27 December 2026";
 const ASKED = "27 December 2026";
 const ENTERED = "27 December 2026";
-const UPDATED = "27 December 2026";
+const UPDATED = "28 December 2026";
 export const metadata: Metadata = {
   title: "Privacy Policy",
   description: "How Mzwakhe Mokhatla handles personal data on this site.",
@@ -9673,7 +9673,8 @@ export default function PrivacyPage(): React.ReactElement {
         </li>
         <li>
           <strong>Withdraw consent</strong>, reopen the cookie banner at any time with &ldquo;Cookie
-          preferences&rdquo; at the bottom of any page.
+          preferences&rdquo; at the bottom of any page. If you change your answer to no,
+          Google&apos;s cookies are removed from this browser and counting stops in every open tab.
         </li>
         <li>
           <strong>Object / restrict</strong>, email me and I&apos;ll comply within 30 days (usually
