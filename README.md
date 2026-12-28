@@ -85,12 +85,47 @@ enforces the pull request and its checks, not the security approval.
    pipeline's run on `main`.
 5. The pipeline runs again on `main`. After the deployment the DevOps engineer reads the live site
    by hand, with `GET` requests only and nothing submitted, and checks at `/api/version` that the
-   live site runs the merged commit. The next change is merged after the run on `main` has passed
-   and the live site has been read.
+   live site runs the merged commit.
+6. When Vercel reports the deployment as live, `.github/workflows/smoke.yml` reads the live site by
+   itself, with `GET` requests only and no secret. It fails when the live site does not run the
+   newest commit on `main`, or when a page, the gate, a security header or the font is not as
+   expected. A failed run is red under Actions, "Smoke test"; it changes nothing and rolls nothing
+   back. A run marked as skipped has read nothing. Somebody who can write to the repository can
+   also start it there by hand, and switch it off with "Disable workflow".
+
+The next change is merged after the run on `main` and the smoke test have passed and the live site
+has been read.
 
 Before an update of `next`, `react` or `react-dom` is merged, the site is also walked in a browser
 on a local build, and its scroll positions are compared with the version before: links home, Back,
 Forward and links within a page, at two screen sizes.
+
+## Releases
+
+A release gives the site a version number and a public change log. It is separate from going live:
+every merge is live already, and a release is made when there is something worth naming.
+
+`.github/workflows/release.yml` runs at every push to `main` and keeps one release pull request. It
+reads the titles merged since the last release: a `fix` raises the last number of the version, a
+`feat` the middle one and a breaking change the first. The change log lists `feat`, `fix`, `perf`
+and `revert`; the other types are left out and open no release alone. Nobody types a version. The
+list begins after the commit named in `release-please-config.json`, and the version stands in
+`.release-please-manifest.json`. The job uses GitHub's built-in token and merges nothing.
+
+To make a release:
+
+1. Nothing else is merged until the release is. Its pull request may change `package.json`,
+   `package-lock.json`, `.release-please-manifest.json` and `CHANGELOG.md`, and no other file.
+2. The checks do not start by themselves on a pull request the job opened. Somebody closes and
+   reopens it once. Missing or skipped checks never count as passed.
+3. The change log is read whole, and the security approval is added as the last line of the
+   description. The job removes that line when it writes the text again.
+4. When the four checks have passed on the latest commit, it is squashed like any other change. The
+   job then makes the tag and the release.
+
+So the title of every pull request is written as a line of the public change log. In the text of a
+merge no line begins like a title, `Release-As:` is not used, and `BREAKING CHANGE:` only when it is
+meant.
 
 ## Package updates
 
