@@ -23,8 +23,14 @@ jest.mock("@/lib/analytics/ga", () => {
 
 import { act, render } from "@testing-library/react";
 import { GoogleAnalytics } from "@/components/analytics/GoogleAnalytics";
+import { ACCEPT_ALL, DEFAULT_REJECTED, serializeConsent } from "@/lib/privacy/consent";
 
 const HERE = "http://localhost";
+const [YES, NO] = [ACCEPT_ALL, DEFAULT_REJECTED].map(serializeConsent);
+const answers = (raw: string): void => {
+  mockAccepted = raw === YES;
+  document.cookie = `consent=${raw}; Path=/`;
+};
 const given = (): unknown[][] =>
   (window.dataLayer ?? []).map((one) => Array.from(one as ArrayLike<unknown>));
 const words = (): unknown[] => given().map(([word]) => word);
@@ -45,7 +51,8 @@ describe("What a visit of several pages gives to the analytics", () => {
 
   const begins = async (before: string): Promise<void> => {
     jest.spyOn(document, "referrer", "get").mockReturnValue(before);
-    [mockPathname, mockAccepted, document.title] = ["/", true, "Home"];
+    [mockPathname, document.title] = ["/", "Home"];
+    answers(YES);
     window.history.replaceState(null, "", "/?word=x1#x2");
     delete window.dataLayer;
     const { getByTestId, rerender } = render(<GoogleAnalytics />);
@@ -147,7 +154,7 @@ describe("What a visit of several pages gives to the analytics", () => {
     await begins("");
     await goes("/legal/terms");
     const before = given().length;
-    mockAccepted = false;
+    answers(NO);
     again();
     document.title = "Terms";
     await wait(5000);

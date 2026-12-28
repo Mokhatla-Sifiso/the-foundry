@@ -83,8 +83,12 @@
 }
 
 .legal-body a {
-  color: var(--candy, #2563eb);
+  color: #286b8e;
   text-decoration: underline;
+}
+
+[data-theme="dark"] .legal-body a {
+  color: var(--candy);
 }
 
 .legal-body strong {
