@@ -16,7 +16,7 @@ The Vercel project is connected to this repository.
 `.github/workflows/ci.yml` runs on every pull request and on every push to `main`, with the Node.js
 version named in `.nvmrc`. The rule of the project is that a pull request is not merged until every
 check has passed on its latest commit. A rule on `main` enforces it: a change goes in through a pull
-request, with its four checks passed on a branch that is up to date, and `main` cannot be
+request, with the checks it names passed on a branch that is up to date, and `main` cannot be
 force-pushed or deleted. Each check fails when:
 
 - **Install** (`npm ci`): `package.json` and the lock file do not agree.
@@ -34,16 +34,27 @@ force-pushed or deleted. Each check fails when:
   ships with. Packages used only to build or test the site are not covered. It reads the
   advisories that `npm audit` knows of, so a passed audit does not mean that no weakness is known.
   An advisory published by others can fail its next run although nothing in the project has changed.
+- **Migration check** (`.github/scripts/migration-check.mjs`): on an empty PostgreSQL 17.12 made for
+  the run and thrown away after it, a database migration or its `down.sql` does not work, a
+  migration changes or removes what was there without an approval, or `prisma/schema.prisma` is not
+  shown to agree with the migrations. It uses made-up rows only and never the live database, whose
+  version is not known to be the same.
 - **Secret scan** (`.github/workflows/secret-scan.yml`, called by `ci.yml`): something that looks
   like a secret is found in the text files of the commits of the change. Before it reads them,
   every run proves that the scanner, with its built-in rules, catches a made-up key in the form of
   a GitHub token; a run that cannot prove it is refused as well.
+- **Static analysis** (`.github/workflows/static-analysis.yml`, called by `ci.yml`): the code holds a
+  fault that one of the tool's error-level security rules names, or the reading is not complete.
+  Every run first proves that a seeded fault is found and that the same file without it passes.
 
 The secret scan reads the text files of the commits of a change and nothing older: it does not
 scan the history of the project. It does not read `package-lock.json`, `node_modules`, pictures,
 fonts, PDF and office files, any other file git treats as binary, commit messages or the text of
 pull requests. For a finding, the log names the rule, file, line and commit, and leaves out the
 value found in the file.
+
+Static analysis reads the code of the project as it stands in the change. It does not follow data
+from one file to another. For a finding, the log names the rule, file and line.
 
 GitHub's own secret scanning and push protection are also switched on for this repository.
 
@@ -120,8 +131,8 @@ To make a release:
    reopens it once. Missing or skipped checks never count as passed.
 3. The change log is read whole, and the security approval is added as the last line of the
    description. The job removes that line when it writes the text again.
-4. When the four checks have passed on the latest commit, it is squashed like any other change. The
-   job then makes the tag and the release.
+4. When every check has passed on the latest commit, it is squashed like any other change. The job
+   then makes the tag and the release.
 
 So the title of every pull request is written as a line of the public change log. In the text of a
 merge no line begins like a title, `Release-As:` is not used, and `BREAKING CHANGE:` only when it is

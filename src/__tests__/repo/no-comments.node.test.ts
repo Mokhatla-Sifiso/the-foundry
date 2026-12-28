@@ -74,7 +74,7 @@ const SCRIPT_FENCES: Record<string, string> = {
 const HASH_FENCES = new Set(["bash", "sh", "shell", "zsh", "yaml", "yml", "toml", "env", "dotenv"]);
 
 function markdownComments(text: string): number {
-  let count = (text.match(/<!--/g) ?? []).length;
+  let count = (text.match(/<!-{2}/g) ?? []).length;
   const fences = /^([ \t]*)(`{3,}|~{3,})[ \t]*([\w-]*)[ \t]*\n([\s\S]*?)^\1\2[ \t]*$/gm;
   for (const [, , , rawLang, body] of text.matchAll(fences)) {
     const lang = rawLang.toLowerCase();

@@ -1,0 +1,103 @@
+name: Static analysis
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  read:
+    name: Read the code
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    env:
+      IMAGE: "semgrep/semgrep@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402"
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: code
+          persist-credentials: false
+
+      - name: Check out the rules at their fixed commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: semgrep/semgrep-rules
+          ref: 8e3789bcfc99d0a602e2a3537819476adeeca843
+          path: rules
+          persist-credentials: false
+
+      - name: Refuse any file that could hide code from the tool
+        run: |
+          found="$(find code -path code/.git -prune -o -name .semgrepignore -print)"
+          if [ -n "${found}" ]; then
+            echo "A .semgrepignore file is present. It could hide code from the tool."
+            exit 1
+          fi
+
+      - name: Pull the tool by its fixed digest
+        run: docker pull --quiet "${IMAGE}"
+
+      - name: Prove that a fault is found, then read the code
+        run: |
+          work="${RUNNER_TEMP}/static-analysis"
+          mkdir -p "${work}/with" "${work}/without"
+          first='const crypto = require("crypto");'
+          fault='module.exports = crypto.createDecipher("aes-192-cbc", "proof");'
+          sound='module.exports = crypto.randomBytes(16);'
+          printf '%s\n' "${first}" "${fault}" > "${work}/with/proof.js"
+          printf '%s\n' "${first}" "${sound}" > "${work}/without/proof.js"
+
+          rules=()
+          for folder in javascript/browser javascript/express javascript/jose \
+            javascript/jsonwebtoken javascript/lang javascript/node-crypto \
+            typescript/lang typescript/react yaml/github-actions; do
+            rules+=(--config "/rules/${folder}/security")
+          done
+
+          read_folder() {
+            local label="$1" folder="$2" report="$3" code=0
+            docker run --rm --pull never --network none \
+              --volume "${folder}:/src:ro" --volume "${GITHUB_WORKSPACE}/rules:/rules:ro" \
+              "${IMAGE}" semgrep scan "${rules[@]}" --metrics off --disable-version-check \
+              --disable-nosem --strict --severity ERROR --json --time /src \
+              > "${report}" 2> "${work}/messages.txt" || code=$?
+            if ! jq -es 'length == 1 and (.[0] | [.results, .errors, .paths.scanned, .time.rules]
+              | all(type == "array"))' "${report}" > /dev/null 2>&1; then
+              echo "${label}: the tool gave no complete report and answered ${code}."
+              exit 1
+            fi
+            jq -r '.errors[]
+              | ([(.type | arrays | .[1]), .spans] | map(arrays | .[] | objects | .start | objects | .line | numbers) | unique) as $lines
+              | "Scan error: \(.type | if type == "array" then .[0] else . end | @json), file \(.path | @json), lines \($lines | @json)"' "${report}"
+            jq -r --arg label "${label}" '"\($label): files read \(.paths.scanned | length), error-level rules loaded \(.time.rules | length)."' "${report}"
+            if [ "${code}" -ne 0 ] || ! jq -e '(.errors | length) == 0 and (.paths.scanned | length) > 0
+              and (.time.rules | length) > 0' "${report}" > /dev/null; then
+              echo "${label}: the reading is not complete. The tool answered ${code}."
+              exit 1
+            fi
+          }
+
+          read_folder "Proof with a fault" "${work}/with" "${work}/with.json"
+          if ! jq -e 'any(.results[]; .check_id | endswith(".create-de-cipher-no-iv"))' "${work}/with.json" > /dev/null; then
+            echo "Proof failed: the fault was not found."
+            exit 1
+          fi
+          read_folder "Proof without the fault" "${work}/without" "${work}/without.json"
+          if ! jq -e '.results == []' "${work}/without.json" > /dev/null; then
+            echo "Proof failed: something was found in a file without the fault."
+            exit 1
+          fi
+          echo "Proof passed: the fault is found, and the same file without it passes."
+
+          read_folder "The code" "${GITHUB_WORKSPACE}/code" "${work}/code.json"
+          jq -r '.results[] | "Found: rule \(.check_id | split(".") | last), file \(.path | @json), line \(.start.line)"' "${work}/code.json"
+          if ! jq -e '.results == []' "${work}/code.json" > /dev/null; then
+            echo "The code has a fault that an error-level rule names. Repair it in a change of its own."
+            exit 1
+          fi
+          echo "Nothing found in the code."
