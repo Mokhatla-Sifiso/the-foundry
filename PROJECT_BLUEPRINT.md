@@ -620,7 +620,7 @@ On pull requests a `pull-request-shape` job also runs `.github/scripts/pull-requ
 
 A `production-audit` job ("Dependency audit") runs `.github/scripts/production-audit.mjs` on both events. In a temporary folder it cuts a copy of the lock file down to what `dependencies` brings, installing nothing, and fails if the list differs from `package-lock.json` or lacks a package it needs. It then audits a known vulnerable package, which the answer must rate critical, to show that the service answers, and then the list. A high or critical advisory fails it, and so does an audit it could not ask or read. There is no ignore list. It reads the advisories that `npm audit` knows of, so a passed audit does not mean that no weakness is known. Packages under `devDependencies`, used only to build or test the site, are not covered. A newly published advisory can fail it when nothing has changed.
 
-Two hooks in `.githooks` repeat part of this on the machine once `core.hooksPath` points there (see the readme below). `commit-msg` reads the same title rule as the `pull-request-shape` job, from `.github/scripts/title-rule.mjs`. `pre-push` reads that rule again for every commit no remote holds yet, then runs the type check and the tests on the checked-out commit only, without the variables that `.env.example` names, and only when the pushed commit is that one and the folder matches it.
+Two hooks in `.githooks` repeat part of this on the machine once `core.hooksPath` points there (see the readme below). `commit-msg` reads the same title rule as the `pull-request-shape` job, from `.github/scripts/title-rule.mjs`. `pre-push` reads that rule again for every commit no remote holds yet, then runs the type check and the tests on each pushed commit, in a temporary clean checkout, without the variables that `.env.example` names.
 
 `node .github/scripts/migration-check.mjs` applies every migration in `prisma/migrations` to an empty PostgreSQL inside its own process (`@electric-sql/pglite`), first straight through and then one at a time over the made-up rows in `prisma/made-up-data`. After each one it runs the `down.sql`, and the structure and the rows must be what they were; then it applies the migration again. It fails on a folder that is a symbolic link or is not named as a migration, on a missing file, on a statement that fails, on a table without a made-up row, and when the two ways end differently. A migration after the first two, and its `down.sql`, begins with `BEGIN;` and `SET LOCAL lock_timeout = '3s';` and ends with `COMMIT;`. Only listed forms pass by themselves: a new list type, table or plain index, a new list value, a new column, a foreign key of a new table. Anything else, and anything that removes or changes what was there or that present rows could break, is held until `architect-approval.txt` beside it names the SHA-256 of that `migration.sql`; the log then says "approved" and why. `--for-live` ignores every approval. It reads no settings file and no database address.
 
@@ -1705,18 +1705,20 @@ git config core.hooksPath .githooks
 ```
 
 The hooks run from the branch that is checked out, whatever that branch holds. Do not check out a
-branch from outside this repository in a copy where they are switched on. Read it on GitHub first.
+branch from outside this repository in a copy where they are switched on. Read it on GitHub first. A
+push also runs the code of each pushed commit, so do not push a branch from outside that you have
+not read.
 
 - **On a commit:** the first line of the message follows the rule for the title of a pull request.
   A merge keeps the message Git writes.
 - **On a push:** the same rule is read for every commit that no remote holds yet, merges aside.
-  Then `npm run typecheck` and `npm run test` run, on the commit that is checked out. Earlier
-  commits of the push are not type-checked or tested. The push stops if anything fails, if a pushed
-  commit is not the one checked out, if the folder differs from the commit, or if the copy holds
-  `.env.local` or another `.env` file besides `.env.example`, in any letter case.
+  Then `npm run typecheck` and `npm run test` run on each pushed commit, in a clean checkout in the
+  system's temporary folder, without the variables that `.env.example` names. Uncommitted work and
+  settings files in this folder are not in it and do not stop a push. A push stops if a check fails
+  or a pushed commit itself holds a settings file.
 
-A file that Git ignores does not count as a difference: a commit that needs one passes here and
-fails in the pipeline. Installed packages are not compared with the commit either. Both hooks can be
+The checkout uses the packages and the Prisma client installed in this folder. If they do not match
+the commit, the hook says so and goes on, and the pipeline may answer differently. Both hooks can be
 passed by with Git's `--no-verify`. The pipeline runs its checks either way.
 
 ## How a change reaches the live site
