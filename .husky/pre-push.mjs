@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { TITLE_ADVICE, TITLE_PATTERN } from "../.github/scripts/title-rule.mjs";
+import { TITLE_ADVICE, TITLE_PATTERN } from "../commitlint.config.mjs";
 import { failedCheck, inCommit } from "./clean-checkout.mjs";
 
 const CHECKS = ["typecheck", "test"];

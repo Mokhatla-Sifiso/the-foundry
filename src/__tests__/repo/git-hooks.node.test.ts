@@ -104,10 +104,19 @@ function makeCopy() {
   spawnSync("git", ["init", "--quiet", "--bare", remote], { env: ENV });
   must("init", "--quiet", "--initial-branch", "main");
   must("remote", "add", "origin", remote);
-  cpSync(".githooks", path.join(dir, ".githooks"), { recursive: true });
-  cpSync(".github/scripts", path.join(dir, ".github/scripts"), { recursive: true });
+  cpSync(".husky", path.join(dir, ".husky"), {
+    recursive: true,
+    filter: (from) => !/_$/.test(from),
+  });
+  cpSync("commitlint.config.mjs", path.join(dir, "commitlint.config.mjs"));
   symlinkSync(path.resolve("node_modules"), path.join(dir, "node_modules"));
-  must("config", "core.hooksPath", ".githooks");
+  const install = (folder: string): void => {
+    spawnSync(process.execPath, [path.resolve("node_modules/husky/bin.js")], {
+      cwd: folder,
+      env: ENV,
+    });
+  };
+  install(dir);
   write("check.mjs", CHECK);
   write(".gitignore", ".env\n.env.local\nnode_modules\n");
   write(".env.example", "DATABASE_URL=\n");
@@ -115,6 +124,7 @@ function makeCopy() {
     "package.json",
     JSON.stringify({
       scripts: { typecheck: "node check.mjs types", test: "node check.mjs tests" },
+      "lint-staged": { "*.none": "true" },
     }),
   );
   const editorWriting = (message: string): string => {
@@ -138,6 +148,7 @@ function makeCopy() {
     checksRun,
     editorWriting,
     at,
+    install,
     leftBehind,
     interrupt,
   };
@@ -360,6 +371,7 @@ describe("the hook before a push", () => {
     const linked = path.join(copy.room, "linked");
     copy.must("worktree", "add", "--quiet", "-b", "other", linked);
     symlinkSync(path.resolve("node_modules"), path.join(linked, "node_modules"));
+    copy.install(linked);
     expect(copy.at(linked)(["push", "--quiet", "origin", "other"]).passed).toBe(true);
     expect(copy.checksRun()).toMatchObject([{ GIT_DIR: "" }, { GIT_DIR: "" }]);
   });

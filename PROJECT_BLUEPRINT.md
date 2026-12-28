@@ -620,7 +620,7 @@ On pull requests a `pull-request-shape` job also runs `.github/scripts/pull-requ
 
 A `production-audit` job ("Dependency audit") runs `.github/scripts/production-audit.mjs` on both events. In a temporary folder it cuts a copy of the lock file down to what `dependencies` brings, installing nothing, and fails if the list differs from `package-lock.json` or lacks a package it needs. It then audits a known vulnerable package, which the answer must rate critical, to show that the service answers, and then the list. A high or critical advisory fails it, and so does an audit it could not ask or read. There is no ignore list. It reads the advisories that `npm audit` knows of, so a passed audit does not mean that no weakness is known. Packages under `devDependencies`, used only to build or test the site, are not covered. A newly published advisory can fail it when nothing has changed.
 
-Two hooks in `.githooks` repeat part of this on the machine once `core.hooksPath` points there (see the readme below). `commit-msg` reads the same title rule as the `pull-request-shape` job, from `.github/scripts/title-rule.mjs`. `pre-push` reads that rule again for every commit no remote holds yet, then runs the type check and the tests on each pushed commit, in a temporary clean checkout, without the variables that `.env.example` names.
+Husky's hooks in `.husky` repeat part of this on the machine (see the readme below). The `commit-msg` hook and the `pull-request-shape` job read the same title rule, in `commitlint.config.mjs`. `pre-push` reads that rule again for every commit no remote holds yet, then runs the type check and the tests on each pushed commit, in a temporary clean checkout, without the variables that `.env.example` names.
 
 `node .github/scripts/migration-check.mjs` applies every migration in `prisma/migrations` to an empty PostgreSQL inside its own process (`@electric-sql/pglite`), first straight through and then one at a time over the made-up rows in `prisma/made-up-data`. After each one it runs the `down.sql`, and the structure and the rows must be what they were; then it applies the migration again. It fails on a folder that is a symbolic link or is not named as a migration, on a missing file, on a statement that fails, on a table without a made-up row, and when the two ways end differently. A migration after the first two, and its `down.sql`, begins with `BEGIN;` and `SET LOCAL lock_timeout = '3s';` and ends with `COMMIT;`. Only listed forms pass by themselves: a new list type, table or plain index, a new list value, a new column, a foreign key of a new table. Anything else, and anything that removes or changes what was there or that present rows could break, is held until `architect-approval.txt` beside it names the SHA-256 of that `migration.sql`; the log then says "approved" and why. `--for-live` ignores every approval. It reads no settings file and no database address.
 
@@ -725,6 +725,7 @@ The version is the one at the time of copying: a release changes it in the file 
     "dev": "next dev",
     "build": "prisma generate && next build",
     "postinstall": "prisma generate",
+    "prepare": "husky || true",
     "start": "next start",
     "lint": "eslint --max-warnings 0",
     "test": "jest",
@@ -752,6 +753,8 @@ The version is the one at the time of copying: a release changes it in the file 
     "simple-icons": "^16.24.0"
   },
   "devDependencies": {
+    "@commitlint/cli": "21.2.3",
+    "@commitlint/config-conventional": "21.2.3",
     "@electric-sql/pglite": "0.4.1",
     "@tailwindcss/postcss": "^4",
     "@testing-library/dom": "^10.4.1",
@@ -765,8 +768,10 @@ The version is the one at the time of copying: a release changes it in the file 
     "dotenv": "^17.4.2",
     "eslint": "^9",
     "eslint-config-next": "16.5.3",
+    "husky": "9.1.7",
     "jest": "^30.4.2",
     "jest-environment-jsdom": "^30.4.1",
+    "lint-staged": "17.5.1",
     "postgres": "3.4.7",
     "prettier": "^3.8.4",
     "prisma": "^7.8.0",
@@ -774,6 +779,11 @@ The version is the one at the time of copying: a release changes it in the file 
     "ts-node": "^10.9.2",
     "tsx": "^4.22.4",
     "typescript": "^5"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,mjs}": "eslint --fix --max-warnings 0 --no-warn-ignored",
+    "{src/**/*.{ts,tsx,css},__mocks__/**/*.{ts,tsx},prisma/*.ts,.github/**/*,docs/**/*,public/**/*}": "prettier --write --ignore-unknown",
+    "./*.{ts,tsx,mjs,json,md}": "prettier --write"
   }
 }
 ```
@@ -1697,20 +1707,18 @@ GitHub's own secret scanning and push protection are also switched on for this r
 
 ## Checks on the machine
 
-Two Git hooks in `.githooks` run on the machine, before code leaves it. They are off until they are
-switched on in a copy, with one command:
-
-```bash
-git config core.hooksPath .githooks
-```
+Husky runs three Git hooks in `.husky` on the machine, before code leaves it. `npm install` or
+`npm ci` switches them on: the `prepare` step points Git's `core.hooksPath` at `.husky/_`. A separate
+work tree has no hooks until the packages are installed in it too.
 
 The hooks run from the branch that is checked out, whatever that branch holds. Do not check out a
 branch from outside this repository in a copy where they are switched on. Read it on GitHub first. A
 push also runs the code of each pushed commit, so do not push a branch from outside that you have
 not read.
 
-- **On a commit:** the first line of the message follows the rule for the title of a pull request.
-  A merge keeps the message Git writes.
+- **Before a commit:** lint-staged lints and formats the staged files.
+- **On the message:** commitlint reads the rule in `commitlint.config.mjs`, the same rule as for the
+  title of a pull request. A merge keeps the message Git writes.
 - **On a push:** the same rule is read for every commit that no remote holds yet, merges aside.
   Then `npm run typecheck` and `npm run test` run on each pushed commit, in a clean checkout in the
   system's temporary folder, without the variables that `.env.example` names. Uncommitted work and
@@ -1718,8 +1726,8 @@ not read.
   or a pushed commit itself holds a settings file.
 
 The checkout uses the packages and the Prisma client installed in this folder. If they do not match
-the commit, the hook says so and goes on, and the pipeline may answer differently. Both hooks can be
-passed by with Git's `--no-verify`. The pipeline runs its checks either way.
+the commit, the hook says so and goes on, and the pipeline may answer differently. The hooks can be
+passed by with Git's `--no-verify` or with `HUSKY=0`. The pipeline runs its checks either way.
 
 ## How a change reaches the live site
 

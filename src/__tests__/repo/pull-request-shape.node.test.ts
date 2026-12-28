@@ -69,6 +69,7 @@ function checkOut(change: Change, merged = true): string {
   }
   readFileSync(SCRIPT);
   cpSync(SCRIPTS, path.join(dir, ".github/scripts"), { recursive: true });
+  cpSync("commitlint.config.mjs", path.join(dir, "commitlint.config.mjs"));
   return dir;
 }
 

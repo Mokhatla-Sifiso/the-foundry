@@ -1,0 +1,6 @@
+git rev-parse --quiet --verify MERGE_HEAD > /dev/null && exit 0
+if ! grep -v "^#" "$1" | grep -q "[^[:space:]]"; then
+  echo "The title must read as type(scope): what changed. This message is empty."
+  exit 1
+fi
+npx --no -- commitlint --edit "$1"

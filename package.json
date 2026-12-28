@@ -6,6 +6,7 @@
     "dev": "next dev",
     "build": "prisma generate && next build",
     "postinstall": "prisma generate",
+    "prepare": "husky || true",
     "start": "next start",
     "lint": "eslint --max-warnings 0",
     "test": "jest",
@@ -33,6 +34,8 @@
     "simple-icons": "^16.24.0"
   },
   "devDependencies": {
+    "@commitlint/cli": "21.2.3",
+    "@commitlint/config-conventional": "21.2.3",
     "@electric-sql/pglite": "0.4.1",
     "@tailwindcss/postcss": "^4",
     "@testing-library/dom": "^10.4.1",
@@ -46,8 +49,10 @@
     "dotenv": "^17.4.2",
     "eslint": "^9",
     "eslint-config-next": "16.5.3",
+    "husky": "9.1.7",
     "jest": "^30.4.2",
     "jest-environment-jsdom": "^30.4.1",
+    "lint-staged": "17.5.1",
     "postgres": "3.4.7",
     "prettier": "^3.8.4",
     "prisma": "^7.8.0",
@@ -55,5 +60,10 @@
     "ts-node": "^10.9.2",
     "tsx": "^4.22.4",
     "typescript": "^5"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,mjs}": "eslint --fix --max-warnings 0 --no-warn-ignored",
+    "{src/**/*.{ts,tsx,css},__mocks__/**/*.{ts,tsx},prisma/*.ts,.github/**/*,docs/**/*,public/**/*}": "prettier --write --ignore-unknown",
+    "./*.{ts,tsx,mjs,json,md}": "prettier --write"
   }
 }

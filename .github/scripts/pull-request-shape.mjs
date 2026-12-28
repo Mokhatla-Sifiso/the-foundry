@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { TITLE_ADVICE, TITLE_PATTERN } from "./title-rule.mjs";
+import { TITLE_ADVICE, TITLE_PATTERN } from "../../commitlint.config.mjs";
 
 const MAX_CHANGED_LINES = 400;
 const NOT_COUNTED = "package-lock.json";
