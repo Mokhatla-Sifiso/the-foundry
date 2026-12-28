@@ -2,6 +2,7 @@
   display: grid;
   height: auto;
   min-height: max(360px, 100svh - var(--ug-consent-inset, 0px));
+  margin-bottom: var(--ug-consent-inset, 0px);
 }
 .ug-stage:has(> .ug-page) > .ug-bar {
   z-index: 3;

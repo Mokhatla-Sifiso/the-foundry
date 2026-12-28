@@ -66,6 +66,7 @@ describe("StatusPage", () => {
     );
     expect(Number(bar.zIndex)).toBeGreaterThan(Number(words.zIndex));
     expect([bar.position, words.position, stage.height]).toEqual(["absolute", "relative", "auto"]);
+    expect(stage.marginBottom).toBe("var(--ug-consent-inset, 0px)");
   });
 
   it("hides the tape from assistive technology", () => {
