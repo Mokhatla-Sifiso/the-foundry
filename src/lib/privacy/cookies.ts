@@ -58,7 +58,7 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
     party: "third",
     purpose:
       "Google Analytics uses this to tell one visitor apart from another so I can see how many people visit and which pages get read. Only set if you allow analytics.",
-    duration: "2 years",
+    duration: "2 years, or until you change your answer to no",
   },
   {
     name: "_ga_<container>",
@@ -67,7 +67,7 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
     party: "third",
     purpose:
       "Google Analytics uses this to keep your current session together so a single visit isn't counted twice. Only set if you allow analytics.",
-    duration: "2 years",
+    duration: "2 years, or until you change your answer to no",
   },
 ] as const;
 export const CATEGORY_META: Readonly<
