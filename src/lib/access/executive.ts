@@ -28,8 +28,6 @@ export async function createDemoRequest(args: {
   slot: string;
   topic: string;
   message: string;
-  ip: string | null;
-  ua: string | null;
 }): Promise<void> {
   const token = newReviewToken();
   await db.accessRequest.create({
@@ -42,13 +40,10 @@ export async function createDemoRequest(args: {
       message: args.message || null,
       status: "pending",
       reviewToken: token,
-      ipAddress: args.ip,
-      userAgent: args.ua,
     },
   });
   await notifyOwner(
     "executive/demo",
-    args.email,
     sendExecutiveDemoToOwner({
       name: args.name,
       email: args.email,
@@ -67,8 +62,6 @@ export async function createRepoRequest(args: {
   repos: string;
   purpose: string;
   message: string;
-  ip: string | null;
-  ua: string | null;
 }): Promise<void> {
   const token = newReviewToken();
   await db.accessRequest.create({
@@ -81,13 +74,10 @@ export async function createRepoRequest(args: {
       message: args.message || null,
       status: "pending",
       reviewToken: token,
-      ipAddress: args.ip,
-      userAgent: args.ua,
     },
   });
   await notifyOwner(
     "executive/repo",
-    args.email,
     sendExecutiveRepoToOwner({
       name: args.name,
       email: args.email,

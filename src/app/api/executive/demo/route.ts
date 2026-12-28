@@ -32,8 +32,6 @@ export async function POST(request: Request): Promise<Response> {
       slot,
       topic,
       message,
-      ip: clientIp(hdrs),
-      ua: hdrs.get("user-agent"),
     });
     return NextResponse.json({ ok: true });
   } catch (err) {

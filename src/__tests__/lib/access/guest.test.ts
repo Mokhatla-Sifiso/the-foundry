@@ -34,6 +34,7 @@ const accessRequest = db.accessRequest as unknown as {
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const KEPT = ["detail", "email", "kind", "message", "name", "reviewToken", "status", "tier"];
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -65,10 +66,9 @@ describe("createGuestRequest", () => {
         detail: { resources: ["cv", "repos"] },
         message: "Please and thank you",
         status: "pending",
-        ipAddress: "203.0.113.1",
-        userAgent: "jest-agent",
       }),
     );
+    expect(Object.keys(arg.data).sort()).toEqual(KEPT);
     expect(typeof arg.data.reviewToken).toBe("string");
     expect(arg.data.reviewToken.length).toBeGreaterThan(0);
   });

@@ -1,3 +1,4 @@
+import { DATA_CONTROLLER } from "@/lib/privacy/policy";
 import { RATE_LIMITED, SERVER_ERROR } from "@/lib/updates/messages";
 import { confirmView, unsubscribeView } from "@/lib/updates/pages";
 
@@ -42,14 +43,24 @@ describe("confirmView", () => {
 
   it.each([
     { status: "invalid" },
-    {},
     { token: "short" },
+    { token: "" },
     { status: "limited" },
     { token: [TOKEN.slice(1), TOKEN] },
-  ])("treats %p as a link that does not work", (params) => {
-    expect(confirmView(params)).toMatchObject({
+    { status: "invalid", token: TOKEN },
+  ])("says what may be wrong with a link that does not work: %p", (params) => {
+    expect(confirmView(params)).toEqual({
+      icon: "alert",
+      muted: true,
       title: "This link doesn't work",
-      action: { href: "/upgrades" },
+      body: "It may be copied only in part or come from an older email. If you've already seen “You're on the list” and haven't unsubscribed, you're still on it, and signing up again sends nothing. If not, sign up again to get a new link.",
+      action: {
+        kind: "link",
+        href: "/upgrades",
+        label: "Sign up again",
+        icon: "bell",
+        primary: true,
+      },
     });
   });
 
@@ -80,14 +91,53 @@ describe("unsubscribeView", () => {
     });
   });
 
-  it.each([{ status: "invalid" }, {}, { token: "short" }])(
-    "reassures for a link that does not work: %p",
-    (params) => {
-      expect(unsubscribeView(params)).toMatchObject({
-        title: "This link doesn't work",
-        body: "Your address may already have been removed. Nothing else is needed.",
-        action: { href: "/" },
-      });
-    },
-  );
+  it.each([
+    { status: "invalid" },
+    { token: TOKEN.slice(1) },
+    { token: "" },
+    { status: "error" },
+    { token: [TOKEN.slice(1), TOKEN] },
+    { status: "invalid", token: TOKEN },
+  ])("offers an email for a link that does not work, without its code: %p", (params) => {
+    expect(unsubscribeView(params)).toEqual({
+      icon: "alert",
+      muted: true,
+      title: "This link doesn't work",
+      body: "It may be copied only in part or come from an older email, or your address may already have been removed. Open the link in the newest email again; if you still see this, email me and I'll remove you if you're still on the list.",
+      action: {
+        kind: "link",
+        href: `mailto:${DATA_CONTROLLER.email}?subject=Unsubscribe%20me`,
+        label: "Email me",
+        icon: "arrow",
+        primary: false,
+      },
+    });
+  });
+});
+
+describe("a launch update page without a link and without a status", () => {
+  it.each([
+    [
+      confirmView,
+      "This page needs the link from the email. If you haven't pressed Confirm yet, open the link in the email again.",
+    ],
+    [
+      unsubscribeView,
+      "This page needs the link from the email. If you haven't unsubscribed yet, your address may still be on the list; open the link in the email again.",
+    ],
+  ])("asks for the link in the email: %p", (view, body) => {
+    expect(view({})).toEqual({
+      icon: "mail",
+      muted: true,
+      title: "Open the link in your email again",
+      body,
+      action: {
+        kind: "link",
+        href: "/",
+        label: "Back to the site",
+        icon: "arrow",
+        primary: false,
+      },
+    });
+  });
 });

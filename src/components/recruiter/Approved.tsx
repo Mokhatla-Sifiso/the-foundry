@@ -25,7 +25,7 @@ export function Approved({ account, onSignOut, onDeleted }: ApprovedProps): Reac
     if (
       typeof window !== "undefined" &&
       !window.confirm(
-        "Delete your account and all data we hold? This can't be undone. You'll need to request access again to download the CV.",
+        "Delete your account? This can't be undone. The access requests sent with this email are deleted with it, including any still waiting for an answer. Not deleted: my emails about them, requests sent under another address, contact messages and a launch update sign-up. To have those deleted, write to the address in the Privacy Policy. Cookie answers you gave while signed out are not linked to your account, so they stay. You'll need to request access again to download the CV.",
       )
     ) {
       return;
@@ -36,7 +36,7 @@ export function Approved({ account, onSignOut, onDeleted }: ApprovedProps): Reac
       method: "DELETE",
     });
     if (!res.ok) return;
-    toast.success("Your account and data were deleted.");
+    toast.success("Your account was deleted.");
     if (onDeleted) onDeleted();
     else onSignOut();
   };
@@ -87,6 +87,11 @@ export function Approved({ account, onSignOut, onDeleted }: ApprovedProps): Reac
         <p>
           Under GDPR and similar laws you can ask me for a copy of everything I hold about you or to
           delete it entirely.
+        </p>
+        <p>
+          The buttons below cover your account and the access requests sent with this email. They do
+          not cover everything, such as contact messages or a launch update sign-up: for the rest,
+          email the address in the Privacy Policy.
         </p>
         <div className="privacy-tools-actions">
           <button type="button" className="signout" onClick={handleExport}>

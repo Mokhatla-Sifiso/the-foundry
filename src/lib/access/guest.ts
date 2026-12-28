@@ -21,7 +21,6 @@ async function notify(args: {
 }): Promise<void> {
   await notifyOwner(
     "guest",
-    args.email,
     sendGuestRequestToOwner({
       name: args.name,
       email: args.email,
@@ -38,8 +37,6 @@ export async function createGuestRequest(args: {
   name: string;
   resources: ReadonlyArray<string>;
   message: string;
-  ip: string | null;
-  ua: string | null;
 }): Promise<void> {
   const token = newReviewToken();
   await db.accessRequest.create({
@@ -52,8 +49,6 @@ export async function createGuestRequest(args: {
       message: args.message || null,
       status: "pending",
       reviewToken: token,
-      ipAddress: args.ip,
-      userAgent: args.ua,
     },
   });
   await notify({ ...args, token });

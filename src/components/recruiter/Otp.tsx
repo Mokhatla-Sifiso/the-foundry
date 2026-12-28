@@ -9,8 +9,12 @@ type OtpProps = Readonly<{
   onVerify: (entered: string) => void;
   error?: string;
   onResend: () => void;
+  signIn?: Readonly<{
+    onDifferentEmail: () => void;
+    onRequestAccess: () => void;
+  }>;
 }>;
-export function Otp({ email, onVerify, error, onResend }: OtpProps): React.ReactElement {
+export function Otp({ email, onVerify, error, onResend, signIn }: OtpProps): React.ReactElement {
   const [digits, setDigits] = useState<string[]>(() => Array(OTP_LENGTH).fill(""));
   const refs = useRef<Array<HTMLInputElement | null>>([]);
   useEffect(() => {
@@ -53,12 +57,34 @@ export function Otp({ email, onVerify, error, onResend }: OtpProps): React.React
   const joined = digits.join("");
   const allFilled = joined.length === OTP_LENGTH;
   const handleVerify = (): void => onVerify(joined);
+  const resend = (
+    <a
+      role="button"
+      tabIndex={0}
+      onClick={onResend}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") onResend();
+      }}
+      className="resend"
+    >
+      Resend
+    </a>
+  );
   return (
     <>
       <Dots step={1} />
       <h1 className="t">Check your inbox</h1>
       <p className="sub">
-        Enter the 6-digit code sent to <b>{email}</b> to confirm it&apos;s yours.
+        {signIn ? (
+          <>
+            If <b>{email}</b> has access, you should get a 6-digit code within a minute. Enter it
+            below.
+          </>
+        ) : (
+          <>
+            Enter the 6-digit code sent to <b>{email}</b> to confirm it&apos;s yours.
+          </>
+        )}
       </p>
 
       <div className="otp" aria-label="Verification code">
@@ -98,22 +124,29 @@ export function Otp({ email, onVerify, error, onResend }: OtpProps): React.React
 
       <div className="note">
         <span className="b">Heads up</span>
-        <div>
-          The code lands in your inbox within a few seconds and expires in 5 minutes. Didn&apos;t
-          get it?{" "}
-          <a
-            role="button"
-            tabIndex={0}
-            onClick={onResend}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") onResend();
-            }}
-            style={{ color: "var(--candy)", fontWeight: 700 }}
-          >
-            Resend
-          </a>
-        </div>
+        {signIn ? (
+          <div>
+            Nothing yet? Check the spelling of the address and your spam folder, then press {resend}
+            . A code expires in 5 minutes.
+          </div>
+        ) : (
+          <div>
+            The code lands in your inbox within a few seconds and expires in 5 minutes. Didn&apos;t
+            get it? {resend}
+          </div>
+        )}
       </div>
+      {signIn ? (
+        <div className="alt">
+          <button type="button" className="signout" onClick={signIn.onDifferentEmail}>
+            Use a different email
+          </button>
+          {" · "}
+          <button type="button" className="signout" onClick={signIn.onRequestAccess}>
+            Request access
+          </button>
+        </div>
+      ) : null}
     </>
   );
 }

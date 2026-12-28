@@ -1,4 +1,5 @@
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const MAX_EMAIL_LENGTH = 254;
 const FREE_DOMAINS = new Set([
   "gmail.com",
   "googlemail.com",
@@ -39,6 +40,15 @@ export type ValidationError = Readonly<{
 export function normalizeEmail(value: string): string {
   return value.trim().toLowerCase();
 }
+export const WRONG_ADDRESS: ValidationError = {
+  field: "email",
+  message: "Enter a valid email address.",
+};
+
+export function isEmail(value: string): boolean {
+  return value.length <= MAX_EMAIL_LENGTH && EMAIL_RE.test(value);
+}
+
 export function isFreeDomain(email: string): boolean {
   const domain = email.split("@")[1]?.toLowerCase() ?? "";
   return FREE_DOMAINS.has(domain);
@@ -68,8 +78,8 @@ export function validateSignup(
   const url = typeof input.url === "string" ? input.url.trim() : "";
   const acceptedTerms = input.acceptedTerms === true;
   const acceptedPrivacy = input.acceptedPrivacy === true;
-  if (!EMAIL_RE.test(email)) {
-    return { ok: false, error: { field: "email", message: "Enter a valid email address." } };
+  if (!isEmail(email)) {
+    return { ok: false, error: WRONG_ADDRESS };
   }
   if (!options.allowPersonalEmail && isFreeDomain(email)) {
     return {

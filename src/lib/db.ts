@@ -15,6 +15,9 @@ function createClient(): PrismaClient {
 }
 export const db: PrismaClient = new Proxy({} as PrismaClient, {
   get(_target, prop, receiver) {
+    if (prop === "_runtimeDataModel" && !globalForPrisma.prisma && !process.env.DATABASE_URL) {
+      return undefined;
+    }
     if (!globalForPrisma.prisma) globalForPrisma.prisma = createClient();
     const value = Reflect.get(globalForPrisma.prisma, prop, receiver);
     return typeof value === "function" ? value.bind(globalForPrisma.prisma) : value;

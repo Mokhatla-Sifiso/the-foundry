@@ -115,19 +115,19 @@ describe("the agreement gate", () => {
     expect(sendVerificationOTP).not.toHaveBeenCalled();
   });
 
-  it("records both agreements against the verified user, tagged with the journey", async () => {
+  it.each(["guest", "executive"] as const)("records both agreements for %s", async (journey) => {
     signInEmailOTP.mockResolvedValue({ user: { id: "u1", name: "Jordan" } });
-    const res = await verifyOtp(post({ email: "jordan@acme.co", otp: "123456" }), "executive");
+    const res = await verifyOtp(post({ email: "jordan@acme.co", otp: "123456" }), journey);
     expect(res.status).toBe(200);
     expect(mockLogConsent).toHaveBeenCalledWith({
       userId: "u1",
       action: "accept_terms",
-      payload: { version: TERMS_VERSION, journey: "executive" },
+      payload: { version: TERMS_VERSION, journey },
     });
     expect(mockLogConsent).toHaveBeenCalledWith({
       userId: "u1",
       action: "accept_privacy",
-      payload: { version: PRIVACY_POLICY_VERSION, journey: "executive" },
+      payload: { version: PRIVACY_POLICY_VERSION, journey },
     });
   });
 

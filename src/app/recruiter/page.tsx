@@ -33,6 +33,7 @@ const screenVariants = {
   exit: { opacity: 0, y: -14 },
 };
 const screenTransition = { duration: 0.45, ease: EASE };
+const CODE_MAY_COME = "If this address has access, you should get a code within a minute.";
 export default function RecruiterPage(): React.ReactElement {
   const [step, setStep] = useState<Step>("gate");
   const [mode, setMode] = useState<Mode>("signup");
@@ -86,7 +87,7 @@ export default function RecruiterPage(): React.ReactElement {
       body: JSON.stringify({ email }),
     });
     if (!res.ok) return;
-    toast.success(`Code sent to ${email}`);
+    toast(CODE_MAY_COME);
     setStep("otp");
   }, []);
   const handleOtpVerify = useCallback(
@@ -145,7 +146,7 @@ export default function RecruiterPage(): React.ReactElement {
         method: "POST",
         body: JSON.stringify({ email: signinEmail }),
       });
-      if (res.ok) toast.success("New code sent.");
+      if (res.ok) toast(CODE_MAY_COME);
     }
   }, [mode, signupDraft, signinEmail]);
   const runScreening = useCallback(async (): Promise<{
@@ -243,6 +244,7 @@ export default function RecruiterPage(): React.ReactElement {
               ) : null}
               {step === "signin" ? (
                 <SignIn
+                  initial={signinEmail}
                   onBack={() => setStep("gate")}
                   onCode={handleSignInSubmit}
                   onNewHere={() => {
@@ -257,6 +259,21 @@ export default function RecruiterPage(): React.ReactElement {
                   error={otpError}
                   onVerify={handleOtpVerify}
                   onResend={handleResend}
+                  signIn={
+                    mode === "signin"
+                      ? {
+                          onDifferentEmail: () => {
+                            setOtpError(undefined);
+                            setStep("signin");
+                          },
+                          onRequestAccess: () => {
+                            setOtpError(undefined);
+                            setMode("signup");
+                            setStep("signup");
+                          },
+                        }
+                      : undefined
+                  }
                 />
               ) : null}
               {step === "screening" && account ? (

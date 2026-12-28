@@ -7,9 +7,10 @@ type SignInProps = Readonly<{
   onBack: () => void;
   onCode: (email: string) => void;
   onNewHere: () => void;
+  initial?: string;
 }>;
-export function SignIn({ onBack, onCode, onNewHere }: SignInProps): React.ReactElement {
-  const [email, setEmail] = useState("");
+export function SignIn({ onBack, onCode, onNewHere, initial }: SignInProps): React.ReactElement {
+  const [email, setEmail] = useState(initial ?? "");
   const [error, setError] = useState<string | undefined>();
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>): void => {
     e.preventDefault();

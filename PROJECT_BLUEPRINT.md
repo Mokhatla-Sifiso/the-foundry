@@ -14,7 +14,7 @@
 1. Scaffold a Next.js 16 App-Router + TypeScript project (Section 6).
 2. Install the exact dependencies in Section 2 (`package.json` in the Appendix is authoritative).
 3. Recreate the config files (Section 6, Appendix): `tsconfig.json`, `next.config.ts`, `postcss.config.mjs`, `eslint.config.mjs`, `.prettierrc.json`, `prisma.config.ts`, `jest.config.ts`, `jest.setup.ts`, `.nvmrc`, CI workflows.
-4. Recreate the Prisma schema (Section 7), provision Neon Postgres, `prisma db push`, `prisma db seed`.
+4. Recreate the Prisma schema (Section 7), provision Neon Postgres, copy `prisma/migrations` from the repository (this document does not hold it), `prisma migrate deploy`, `prisma db seed`.
 5. Recreate `src/` exactly from the Appendix. The dependency order that avoids forward-references: `lib/` → `hooks/` → `components/primitives` → `components/*` → `app/`.
 6. Recreate `src/app/globals.css` (design system, Section 8 + Appendix).
 7. Supply the binary assets (Section 5), set env vars (Section 4), run `npm run dev`.
@@ -56,7 +56,7 @@ The project is intentionally comment-free across every source file, apart from t
 
 **Auth / data / email**
 
-- **better-auth `^1.6.20`**: email-OTP plugin, Prisma adapter, `nextCookies` plugin, Next.js catch-all handler.
+- **better-auth `1.7.30`**: email-OTP plugin, Prisma adapter, `nextCookies` plugin, called inside the server only.
 - **prisma `^7.8.0`** + **@prisma/client `^7.8.0`** + **@prisma/adapter-neon `^7.8.0`** + **@neondatabase/serverless `^1.1.0`**: Prisma 7 (breaking: no `url` in `schema.prisma`; driver-adapter required; `prisma.config.ts` replaces config in schema).
 - **Neon Postgres**: serverless Postgres (EU-West-2 in production).
 - **resend `^6.14.0`**: transactional email (the OTP code).
@@ -118,6 +118,7 @@ Root:
 the-foundry/
 ├─ .github/workflows/ci.yml        GitHub Actions: type-check · lint · format · test · build
 ├─ .github/workflows/secret-scan.yml  called by ci.yml: reads the commits of a change for secrets
+├─ .github/dependabot.yml          Dependabot: proposes package updates once a week
 ├─ .env.example                    env template (values placeholder)
 ├─ .gitignore .nvmrc .prettierignore .prettierrc.json
 ├─ README.md                       setup + launch checklist
@@ -170,6 +171,7 @@ the-foundry/
    │  ├─ site-url.ts constants.ts colors.ts db.ts api.ts recruiter.ts lenis-bus.ts
    │  ├─ auth/{server,client,admin,email,profile,validation}.ts
    │  └─ privacy/{policy,cookies,consent,log}.ts
+   ├─ test-support/style-sheets.ts  reads the style sheets for the tests: colours, contrast, sizes
    └─ __tests__/…                  22 suites / 102 tests mirroring src structure
 ```
 
@@ -246,7 +248,7 @@ App Router, RSC-by-default. Client components are explicitly `"use client"` (all
 - `/recruiter` → `app/recruiter/page.tsx` (client state machine). Public entry, gated content.
 - `/legal/privacy`, `/legal/cookies`, `/legal/terms` → static legal pages via `LegalLayout`.
 - `/sitemap.xml` → `app/sitemap.ts`; `/robots.txt` → `app/robots.ts`.
-- **API** (`app/api/**/route.ts`): `auth/[...all]` (BetterAuth catch-all GET/POST), `admin/whitelist` (GET/POST, admin-only), `privacy/consent` (POST), and the recruiter set: `session` (GET), `signout` (POST), `screen` (POST), `account` (DELETE), `data` (GET export), `signup/start` & `signup/verify` (POST), `signin/start` & `signin/verify` (POST).
+- **API** (`app/api/**/route.ts`): `auth/[...all]` (answers 404 to GET/POST; no page uses the library's own addresses, and the site calls the library inside the server), `admin/whitelist` (GET/POST, admin-only), `privacy/consent` (POST), and the recruiter set: `session` (GET), `signout` (POST), `screen` (POST), `account` (DELETE), `data` (GET export), `signup/start` & `signup/verify` (POST), `signin/start` & `signin/verify` (POST). Also `version` (GET only, not stored): answers `{ "status": "ok", "commit": … }` with the deployed commit from `VERCEL_GIT_COMMIT_SHA`, or `unknown`; it reads nothing from the request and loads no other module.
 
 `robots.ts` disallows `/api/` and `/recruiter` (personal/stateful, no SEO value); allows everything else; points to the sitemap.
 
@@ -258,8 +260,9 @@ App Router, RSC-by-default. Client components are explicitly `"use client"` (all
 - **Full metadata** (`export const metadata`): `metadataBase` from `SITE_URL`; title default `"Mzwakhe Mokhatla, Software Engineer"` with template `%s · Mzwakhe Mokhatla`; a long SEO description; a `keywords` array; `authors/creator/publisher/applicationName`; `category:"technology"`; `alternates.canonical:"/"`; **OpenGraph** (type website, `en_ZA`, portrait 1200×630) and **Twitter** (`summary_large_image`); `robots` (index/follow + googleBot `max-image-preview:large`, `max-snippet:-1`); `icons.apple: SITE.portrait`.
 - **Viewport** (`export const viewport`): `themeColor` per color scheme (`#e9f1f5` light / `#020202` dark), `width:device-width`, `initialScale:1`.
 - **`StructuredData()`** injects two JSON-LD `<script type="application/ld+json">` blocks: a **Person** (name, url, image, email, telephone, jobTitle, description, PostalAddress Pretoria/South Africa, `worksFor` MTN + Accenture, `knowsAbout` skill list) and a **WebSite**.
-- **`RootLayout`** renders `<html lang="en" className={onest.variable} data-scroll-behavior="smooth" suppressHydrationWarning>` → `<head>` with `<ThemeScript />` + `<StructuredData />` → `<body>` with the `#loader` markup, `<Loader />`, `<ConsentProvider>{children}<ConsentBanner /></ConsentProvider>`, and `<Toaster />`.
+- **`RootLayout`** renders `<html lang="en" className={onest.variable} data-scroll-behavior="smooth" suppressHydrationWarning>` → `<head>` with `<ThemeScript />` + `<StructuredData />` → `<body>` with the `#loader` markup, `<Loader />`, `<ConsentProvider>{children}<CookiePreferences /><ConsentBanner /></ConsentProvider>`, and `<Toaster />`.
 - **`suppressHydrationWarning` on `<html>` is load-bearing** (see Section 11): the pre-hydration `ThemeScript` sets `data-theme` on `<html>`, which React's SSR output doesn't contain; without the suppress, React throws a hydration mismatch that cascades into an `insertBefore` NotFoundError.
+- **`data-scroll-behavior="smooth"` on `<html>` is load-bearing:** `globals.css` sets smooth scrolling, and without this attribute the framework's own scroll after a page change is animated and a link home can end at the bottom of the page.
 
 ---
 
@@ -467,9 +470,10 @@ The most substantial subsystem: a passwordless, email-OTP recruiter access flow 
 - `database: prismaAdapter(db, { provider: "postgresql" })`.
 - `emailAndPassword: { enabled: false }` (OTP only).
 - `user.additionalFields.name` is `{ type:"string", required:false, input:false }`. **required:false + input:false is deliberate**: making `name` required broke OTP sign-in (the schema default is `""`, filled later from the signup form/whitelist).
-- `session`: `expiresIn: 14 days`, `updateAge: 1 day`, `cookieCache: { enabled:true, maxAge: 5 min }`.
+- `session`: `expiresIn: 14 days`, `updateAge: 1 day`, `cookieCache: { enabled:false }`.
+- `databaseHooks.session.create.before`: a new sign-in is saved with `ipAddress` and `userAgent` empty, at every way in.
 - `plugins`: `emailOTP({ otpLength:6, expiresIn: 5 min, allowedAttempts:5, overrideDefaultEmailVerification:true, sendVerificationOTP → sendOtpEmail(email, otp) })`, then `nextCookies()`.
-- The Next handler: `app/api/auth/[...all]/route.ts` = `toNextJsHandler(auth.handler)` (exports GET/POST).
+- The catch-all route `app/api/auth/[...all]/route.ts` answers 404 to GET and POST and imports nothing: no page uses the library's own addresses, and the site calls the library inside the server.
 - **Client** (`lib/auth/client.ts`): `createAuthClient({ baseURL: NEXT_PUBLIC_AUTH_URL ?? "/", plugins:[emailOTPClient()] })`; re-exports `useSession`, `signOut`.
 
 ### 17.2 The client state machine (`app/recruiter/page.tsx`)
@@ -530,7 +534,7 @@ Flow:
 
 ### 17.8 The DB client (`lib/db.ts`)
 
-A **lazy singleton Proxy** over `PrismaClient`. On first property access it constructs `new PrismaClient({ adapter: new PrismaNeon({ connectionString: DATABASE_URL }), log:["warn","error"] })`, stored on `globalThis` (avoids exhausting connections during dev HMR). Throws a clear error if `DATABASE_URL` is unset. The Proxy binds methods to the real client. This lazy pattern also means importing `db` never crashes at build time when env is absent.
+A **lazy singleton Proxy** over `PrismaClient`. On first property access it constructs `new PrismaClient({ adapter: new PrismaNeon({ connectionString: DATABASE_URL }), log:["warn","error"] })`, stored on `globalThis` (avoids exhausting connections during dev HMR). Throws a clear error if `DATABASE_URL` is unset, with one exception: while no client exists and `DATABASE_URL` is unset, the one name `_runtimeDataModel` answers `undefined`, because better-auth from 1.7 looks at the client when it is loaded. Every other name still throws. The Proxy binds methods to the real client. This lazy pattern also means importing `db` never crashes at build time when env is absent.
 
 ---
 
@@ -540,17 +544,19 @@ Enterprise-grade consent + data-subject rights, tuned for GDPR / CCPA / POPIA.
 
 **Policy versions (`lib/privacy/policy.ts`)**: `PRIVACY_POLICY_VERSION = COOKIE_POLICY_VERSION = TERMS_VERSION = "2026-06-23.v1"`; `DATA_CONTROLLER = { name:"Mzwakhe Mokhatla", email, location:"South Africa" }`; `DATA_RETENTION_DAYS = 365`.
 
-**Cookie inventory (`lib/privacy/cookies.ts`)**: `CookieCategory = "necessary" | "functional" | "analytics"`. `COOKIE_INVENTORY` documents each real cookie/storage item: `better-auth.session_token` (necessary, 14d), `better-auth.session_data` (necessary, 5min), `consent` (necessary, 12mo), `studio-theme` (functional, localStorage). `CATEGORY_META` gives label/description/`alwaysOn` per category (necessary alwaysOn); `CATEGORY_ORDER`; `inventoryByCategory()`.
+**Cookie inventory (`lib/privacy/cookies.ts`)**: `CookieCategory = "necessary" | "functional" | "analytics"`. `COOKIE_INVENTORY` documents each real cookie/storage item: `better-auth.session_token` (necessary, 14d), `consent` (necessary, 12mo), `studio-theme` (functional, localStorage). `CATEGORY_META` gives label/description/`alwaysOn` per category (necessary alwaysOn); `CATEGORY_ORDER`; `inventoryByCategory()`.
 
-**Consent record (`lib/privacy/consent.ts`)**: the `consent` cookie stores `{ v, ts, choices:{necessary:true, functional, analytics} }`, URI-encoded JSON, `Max-Age = 1 year`. `parseConsent` returns `null` if the version doesn't match the current policy (so a policy bump re-prompts everyone). `serializeConsent` stamps the current version + `Date.now()`. `DEFAULT_REJECTED` (only necessary) / `ACCEPT_ALL`. `isGranted(record, category)`: necessary always true.
+**Consent record (`lib/privacy/consent.ts`)**: the `consent` cookie stores `{ v, ts, choices:{necessary:true, functional, analytics} }`, URI-encoded JSON, `Max-Age = 1 year`. `parseConsent` returns `null` if the version doesn't match the current policy (so a policy bump re-prompts everyone). `serializeConsent` stamps the current version + `Date.now()`. `DEFAULT_REJECTED` (only necessary) / `ACCEPT_ALL`. `isGranted(record, category)`: necessary always true. `savedAnswer()` is the raw text of the cookie, or `null`. By Google's guide, its script reads `ga-disable-<ID>` before it sets a cookie or sends data: `beginGa()` gives it a getter that is `true` unless the saved answer is letter for letter the one the page began with, and that one allows analytics. Without a saved yes, `clearGaCookies()` removes Google's cookies at every load, on the host name and each name above it.
 
-**ConsentProvider (`components/privacy/ConsentProvider.tsx`)**: React context. On mount reads + parses the cookie; `resolved` is true only if a valid record exists (else the banner shows). `save(choices, action)` writes the cookie (`SameSite=Lax`, `Secure` on https), updates state, closes the banner, and **fires `POST /api/privacy/consent`** to audit-log the choice. `reopen()/close()` control the "Cookie preferences" re-open path. A `NOOP_CONSENT` fallback keeps `useConsent()` safe outside the provider.
+**ConsentProvider (`components/privacy/ConsentProvider.tsx`)**: React context. Reads + parses the cookie each time it is drawn, so the answer given last, in whichever tab, is the one shown; `resolved` is true only if a valid record exists (else the banner shows). `save(choices, action)` writes the cookie (`SameSite=Lax`, `Secure` on https), updates state, closes the banner, and **fires `POST /api/privacy/consent`** to audit-log the choice. `reopen()/close()` control the "Cookie preferences" re-open path. A `NOOP_CONSENT` fallback keeps `useConsent()` safe outside the provider.
+
+**CookiePreferences (`components/privacy/CookiePreferences.tsx`)**: one quiet button at the end of every page that calls `reopen()`. The layout renders it once; `consent.css` hides it where the page has its footer, which has a button of its own.
 
 **ConsentBanner (`components/privacy/ConsentBanner.tsx`)**: a `motion.aside role="dialog"` that slides up when `!resolved || open`. Two views: the **summary** (three actions: "Reject non-essential" → `save(DEFAULT_REJECTED,"withdraw")`, "Customise", "Accept all" → `save(ACCEPT_ALL,"grant")`) and the **customise** panel (per-category toggles from `CATEGORY_ORDER`, necessary disabled/always-on, each with an expandable `<details>` listing the actual cookies; "Save preferences" → `save(draft,"update")`). Links to `/legal/cookies` and `/legal/privacy`.
 
-**Consent audit log (`lib/privacy/log.ts`)**: `logConsent({ userId?, action, payload })` writes a `ConsentLog` row with the request IP (`x-forwarded-for` first hop, else `x-real-ip`) and user-agent. For anonymous consent it stores a **SHA-256 hash of `ip|ua` as `clientId`** (pseudonymous, no raw PII tied to the record); for signed-in users it stores `userId` and null clientId. `action ∈ {grant, withdraw, update, accept_terms, accept_privacy}`; `policyVer` stamped.
+**Consent record in the database (`lib/privacy/log.ts`)**: `logConsent({ userId?, action, payload })` writes a `ConsentLog` row with exactly four fields: `userId` (or `null`), `action`, `payload` and `policyVer` (the cookie policy's version); the table adds the id and the time. It reads no request header and names no other column, so `clientId`, `ipAddress` and `userAgent` are empty in every row it writes, for a banner answer and for an acceptance alike. `action ∈ {grant, withdraw, update, accept_terms, accept_privacy}`.
 
-**`POST /api/privacy/consent`**: validates the action against the allowed set and that `choices` is an object, resolves the (optional) session, and `logConsent`s. Always safe (500 on unexpected error, but never throws to the client UI).
+**`POST /api/privacy/consent`**: first `isSameOrigin(request.headers)`: another origin gets 403 with the fixed words and nothing else is done; a request that names no origin passes. Then the limiter `privacy-consent` by network address (429), which is not saved with the choice. Then the body: at most 1,000 characters, exactly `action` (grant, withdraw or update) and `choices` (`necessary` true, `functional` and `analytics` booleans), else 400. It resolves the (optional) session and `logConsent`s. 500 with a fixed message on an unexpected error.
 
 **DSAR** (data-subject access requests): export via `GET /api/recruiter/data` (§17.4), erasure via `DELETE /api/recruiter/account` (§17.4).
 
@@ -581,7 +587,7 @@ Enterprise-grade consent + data-subject rights, tuned for GDPR / CCPA / POPIA.
 
 ## 21. Testing
 
-- **`jest.config.ts`** via `next/jest`: `testEnvironment: jsdom`, `coverageProvider: v8`, `setupFilesAfterEach: jest.setup.ts`, `moduleNameMapper @/ → src/`. Coverage is **collected from `src/lib/**`and`src/hooks/**`** with **gates: lib & hooks ≥ 80% lines/statements/functions, ≥ 70% branches** (global thresholds 0: the point is to gate the pure logic, not the presentational components).
+- **`jest.config.ts`** via `next/jest`: `testEnvironment: jsdom` (files named `*.node.test.ts` run in Node, files named `*.www.test.tsx` on a made-up address that begins with `www.`), `coverageProvider: v8`, `setupFilesAfterEach: jest.setup.ts`, `moduleNameMapper @/ → src/`. Coverage is **collected from `src/lib/**`and`src/hooks/**`** with **gates: lib & hooks ≥ 80% lines/statements/functions, ≥ 70% branches** (global thresholds 0: the point is to gate the pure logic, not the presentational components).
 - **`jest.setup.ts`**: imports `@testing-library/jest-dom` and shims `matchMedia`, `IntersectionObserver`, `ResizeObserver` for jsdom.
 - **`__mocks__/framer-motion.tsx`**: replaces `motion.*` with plain elements (strips animation props) so components render deterministically; `__mocks__/lenis.ts`: no-op.
 - **22 suites / 102 tests** mirror `src/` under `src/__tests__/…`, covering `lib` (colors, constants, recruiter validation), `hooks` (useInView, useTheme), components (Loader, ThemeScript, Nav/Menu, the recruiter components incl. Otp/SignUp/Screening/Approved/Gate/Field/Dots, and the section peak behavior in `AISection.peak.test.tsx`), and app (layout, page, recruiter-page). All 102 pass on the current tree.
@@ -599,11 +605,15 @@ Enterprise-grade consent + data-subject rights, tuned for GDPR / CCPA / POPIA.
 
 ## 23. CI/CD (`.github/workflows/ci.yml`)
 
-On every push to `main` and on every pull request, whatever its target, two jobs run, and on a pull request a third (below). The `ci` job (Ubuntu, the Node version in `.nvmrc`, npm cache, 10-min timeout) runs, in order: `npm ci` → `npx tsc --noEmit` → `npm run lint` → `npm run format:check` → `npm run test:coverage` (enforces the lib/hooks gates) → `npm run build`. The `secret-scan` job calls `.github/workflows/secret-scan.yml`. A newer run cancels an older one on the same pull request; a run on `main` is never cancelled by a newer one. Every action in both files is fixed to a full commit with a version label, each checkout step leaves no token behind, and both workflows have `permissions: contents: read`.
+On every push to `main` and on every pull request, whatever its target, three jobs run, and on a pull request a fourth (below). The `ci` job (Ubuntu, the Node version in `.nvmrc`, npm cache, 10-min timeout) runs, in order: `npm ci` → `npx tsc --noEmit` → `npm run lint` → `npm run format:check` → `npm run test:coverage` (enforces the lib/hooks gates) → `npm run build`. The `secret-scan` job calls `.github/workflows/secret-scan.yml`. A newer run cancels an older one on the same pull request; a run on `main` is never cancelled by a newer one. Every action in both files is fixed to a full commit with a version label, each checkout step leaves no token behind, and both workflows have `permissions: contents: read`.
 
-The secret scan reads the text files of each change, in its commits and only those: a pull request from its base to its head, a push to `main` from the commit before it to the new one. It prints how many commits it reads and fails on none, on a finding, and on a scan that does not finish. It fetches gitleaks 8.30.1 on the runner and checks it against a fixed checksum before unpacking. It runs with the scanner's built-in rules only: a `.gitleaks.toml`, a `.gitleaksignore` or a `.gitattributes` anywhere in the repository, or the variables `GITLEAKS_CONFIG` and `GITLEAKS_CONFIG_TOML`, fail the job, because each could hide a line from the scan. Before it reads the change, each run proves on a throwaway repository that those rules catch a made-up key: in the last commit, in an earlier commit taken out again, typed in while making a merge commit, and in that repository's whole history, while the same history without the key passes. The made-up key is joined from two halves while the job runs, so no file holds it whole. The log names rule, file, line and commit of a finding, never the value. Not read for secrets: the paths the built-in list skips (among them `package-lock.json`, `node_modules`, pictures, fonts, PDF and office files), any other file git treats as binary, commit messages and the text of pull requests. The history of the project as a whole is not scanned by this job.
+The secret scan reads the text files of each change, in its commits and only those: a pull request from its base to its head, a push to `main` from the commit before it to the new one. It prints how many commits it reads and fails on none, on a finding, and on a scan that does not finish. It fetches gitleaks 8.30.1 on the runner and checks it against a fixed checksum before unpacking. It runs with the scanner's built-in rules only: a `.gitleaks.toml`, a `.gitleaksignore` or a `.gitattributes` anywhere in the repository, or the variables `GITLEAKS_CONFIG` and `GITLEAKS_CONFIG_TOML`, fail the job, because each could hide a line from the scan. Before it reads the change, each run proves on a throwaway repository that the scanner, with those rules, catches a made-up key in the form of a GitHub token: in the last commit, in an earlier commit taken out again, typed in while making a merge commit, and in that repository's whole history, while the same history without the key passes. The made-up key is joined from two halves while the job runs, so no file holds it whole. For a finding, the log names the rule, file, line and commit, and leaves out the value found in the file; a key placed in the name of a file would show. Not read for secrets: the paths the built-in list skips (among them `package-lock.json`, `node_modules`, pictures, fonts, PDF and office files), any other file git treats as binary, commit messages and the text of pull requests. The history of the project as a whole is not scanned by this job.
 
-On pull requests a `pull-request-shape` job also runs `.github/scripts/pull-request-shape.mjs`. It fails a title that is not `type(scope): what changed` with a conventional type (the scope and a `!` are optional), and a change of more than 400 added and removed lines. Lines in files named `package-lock.json` are not counted; a picture, font or other binary file counts nothing and is named in the log. It does not read the description, commit messages or branch name. The title reaches the script only through the `PR_TITLE` environment variable. Because `edited` is a trigger, any edit of a title or description starts all the jobs again and cancels the run in progress. Nothing on GitHub blocks a merge when a job fails.
+On pull requests a `pull-request-shape` job also runs `.github/scripts/pull-request-shape.mjs`. It fails a title that is not `type(scope): what changed` with a conventional type (the scope and a `!` are optional), and a change of more than 400 added and removed lines. Only the `package-lock.json` in the top folder is left out of the count, and the log names it with its number of lines; one in any other folder is counted like every other file. A picture, font or other binary file counts nothing and is named in the log. It does not read the description, commit messages or branch name. The title reaches the script only through the `PR_TITLE` environment variable. Because `edited` is a trigger, any edit of a title or description starts all the jobs again and cancels the run in progress. A rule on `main` blocks a merge until the four jobs have passed on a branch that is up to date.
+
+A `production-audit` job ("Dependency audit") runs `.github/scripts/production-audit.mjs` on both events. In a temporary folder it cuts a copy of the lock file down to what `dependencies` brings, installing nothing, and fails if the list differs from `package-lock.json` or lacks a package it needs. It then audits a known vulnerable package, which the answer must rate critical, to show that the service answers, and then the list. A high or critical advisory fails it, and so does an audit it could not ask or read. There is no ignore list. It reads the advisories that `npm audit` knows of, so a passed audit does not mean that no weakness is known. Packages under `devDependencies`, used only to build or test the site, are not covered. A newly published advisory can fail it when nothing has changed.
+
+Two hooks in `.githooks` repeat part of this on the machine once `core.hooksPath` points there (see the readme below). `commit-msg` reads the same title rule as the `pull-request-shape` job, from `.github/scripts/title-rule.mjs`. `pre-push` reads that rule again for every commit no remote holds yet, then runs the type check and the tests on the checked-out commit only, without the variables that `.env.example` names, and only when the pushed commit is that one and the folder matches it.
 
 ---
 
@@ -611,7 +621,7 @@ On pull requests a `pull-request-shape` job also runs `.github/scripts/pull-requ
 
 - **Build**: `prisma generate && next build`; **postinstall**: `prisma generate` (both required so `@prisma/client` exists on Vercel; a Prisma 7 gotcha).
 - **Env vars** on Vercel: `DATABASE_URL`, `DIRECT_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` (= the deployed origin), `RESEND_API_KEY`, `RESEND_FROM`, and optionally `NEXT_PUBLIC_SITE_URL` / `NEXT_PUBLIC_AUTH_URL`.
-- **DB provisioning**: `npx prisma db push` (first time) or `migrate deploy`, then `npx prisma db seed` (seeds the founding admin).
+- **DB provisioning**: `npx prisma migrate deploy`, then `npx prisma db seed` (seeds the founding admin).
 - **Custom domain (v1 launch)**, from `README.md`: buy + add the domain in Vercel → Domains; add the DNS records; set `NEXT_PUBLIC_SITE_URL` (+ matching `BETTER_AUTH_URL`) in Vercel env; update `RESEND_FROM` to a verified-domain sender; redeploy; verify `/sitemap.xml` and `/robots.txt` reference the new domain.
 
 ---
@@ -621,7 +631,7 @@ On pull requests a `pull-request-shape` job also runs `.github/scripts/pull-requ
 ```bash
 cp .env.example .env.local
 npm install
-npx prisma db push
+npx prisma migrate deploy
 npx prisma db seed
 npm run dev
 ```
@@ -645,7 +655,7 @@ Useful: `npm run typecheck`, `npm run test`, `npm run test:coverage`, `npm run l
 
 1. Scaffold Next 16 + TS + Tailwind v4 (no `tailwind.config.js`); set `tsconfig` paths, `postcss`, `eslint`, `prettier`.
 2. `npm i` the exact deps (Appendix `package.json`).
-3. Add `prisma/schema.prisma` (Section 7) + `prisma.config.ts` + `prisma/seed.ts`; provision Neon; `db push`; `db seed`.
+3. Add `prisma/schema.prisma` (Section 7) + `prisma.config.ts` + `prisma/seed.ts`; provision Neon; copy `prisma/migrations` from the repository; `migrate deploy`; `db seed`.
 4. Recreate `src/lib/**` (site-url, constants, colors, db, api, recruiter, lenis-bus, auth/_, privacy/_).
 5. Recreate `src/hooks/**`, then `src/components/**` (primitives → nav/sections/devices/legal/privacy/recruiter), then `src/app/**` (layout, page, error, api routes, legal, recruiter, robots/sitemap).
 6. Recreate `src/app/globals.css`, `src/app/recruiter/recruiter.css`, `src/components/legal/legal.css`, `src/components/privacy/consent.css` verbatim (Appendix).
@@ -712,7 +722,7 @@ Useful: `npm run typecheck`, `npm run test`, `npm run test:coverage`, `npm run l
     "@neondatabase/serverless": "^1.1.0",
     "@prisma/adapter-neon": "^7.8.0",
     "@prisma/client": "^7.8.0",
-    "better-auth": "^1.6.20",
+    "better-auth": "1.7.30",
     "framer-motion": "^12.40.0",
     "lenis": "^1.3.23",
     "next": "16.5.3",
@@ -1153,6 +1163,26 @@ jobs:
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: node .github/scripts/pull-request-shape.mjs
+
+  production-audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+
+      - name: Audit the production packages
+        run: node .github/scripts/production-audit.mjs
 ```
 
 ### `.github/workflows/secret-scan.yml`
@@ -1342,15 +1372,159 @@ jobs:
 ````markdown
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## The project
+
+The site runs on [Vercel](https://vercel.com) and is live at <https://www.mzwakhemokhatla.co.za>.
+The Vercel project is connected to this repository.
+
+- **Host:** Vercel. It deploys `main` to the live address after every merge.
+- **Preview:** the deployment Vercel builds for a pull request. A preview is not public: it opens
+  only after signing in to Vercel.
+- **Kind of project:** not yet decided (a web front end on a host, a service, a service with a
+  database, or a container).
+
+## The pipeline
+
+`.github/workflows/ci.yml` runs on every pull request and on every push to `main`, with the Node.js
+version named in `.nvmrc`. The rule of the project is that a pull request is not merged until every
+check has passed on its latest commit. A rule on `main` enforces it: a change goes in through a pull
+request, with its four checks passed on a branch that is up to date, and `main` cannot be
+force-pushed or deleted. Each check fails when:
+
+- **Install** (`npm ci`): `package.json` and the lock file do not agree.
+- **Type-check** (`npx tsc --noEmit`): there is a type error.
+- **Lint** (`npm run lint`): ESLint reports an error or a warning.
+- **Format check** (`npm run format:check`): a file the command covers is not formatted.
+- **Tests** (`npm run test:coverage`): a test fails, or coverage of `src/lib/` or `src/hooks/` is
+  below 80% of lines, statements and functions, or below 70% of branches.
+- **Build** (`npm run build`): the production build fails.
+- **Pull request shape** (on pull requests only): the title is not a conventional one, or the pull
+  request adds and removes more than 400 lines. The `package-lock.json` in the top folder is not
+  counted, and the log names it.
+- **Dependency audit:** the audit of the packages the live site ships with reports an advisory
+  rated high or critical, or could not be asked or read. It covers the packages the live site
+  ships with. Packages used only to build or test the site are not covered. It reads the
+  advisories that `npm audit` knows of, so a passed audit does not mean that no weakness is known.
+  An advisory published by others can fail its next run although nothing in the project has changed.
+- **Secret scan** (`.github/workflows/secret-scan.yml`, called by `ci.yml`): something that looks
+  like a secret is found in the text files of the commits of the change. Before it reads them,
+  every run proves that the scanner, with its built-in rules, catches a made-up key in the form of
+  a GitHub token; a run that cannot prove it is refused as well.
+
+The secret scan reads the text files of the commits of a change and nothing older: it does not
+scan the history of the project. It does not read `package-lock.json`, `node_modules`, pictures,
+fonts, PDF and office files, any other file git treats as binary, commit messages or the text of
+pull requests. For a finding, the log names the rule, file, line and commit, and leaves out the
+value found in the file.
+
+GitHub's own secret scanning and push protection are also switched on for this repository.
+
+## Checks on the machine
+
+Two Git hooks in `.githooks` run on the machine, before code leaves it. They are off until they are
+switched on in a copy, with one command:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+The hooks run from the branch that is checked out, whatever that branch holds. Do not check out a
+branch from outside this repository in a copy where they are switched on. Read it on GitHub first.
+
+- **On a commit:** the first line of the message follows the rule for the title of a pull request.
+  A merge keeps the message Git writes.
+- **On a push:** the same rule is read for every commit that no remote holds yet, merges aside.
+  Then `npm run typecheck` and `npm run test` run, on the commit that is checked out. Earlier
+  commits of the push are not type-checked or tested. The push stops if anything fails, if a pushed
+  commit is not the one checked out, if the folder differs from the commit, or if the copy holds
+  `.env.local` or another `.env` file besides `.env.example`, in any letter case.
+
+A file that Git ignores does not count as a difference: a commit that needs one passes here and
+fails in the pipeline. Installed packages are not compared with the commit either. Both hooks can be
+passed by with Git's `--no-verify`. The pipeline runs its checks either way.
+
+## How a change reaches the live site
+
+There is no separate release step: every merge to `main` is deployed. Of the steps below, GitHub
+enforces the pull request and its checks, not the security approval.
+
+1. A change is made on a short-lived branch and opened as a pull request against `main`. By the
+   project's rule nothing is pushed to `main` directly.
+2. The pipeline runs on the pull request, and Vercel builds its preview.
+3. The pull request is merged by squashing, once every check has passed on its latest commit and
+   its description records a security approval for that commit.
+4. Vercel builds the new commit on `main` and puts it on the live address. It does not wait for the
+   pipeline's run on `main`.
+5. The pipeline runs again on `main`. After the deployment the DevOps engineer reads the live site
+   by hand, with `GET` requests only and nothing submitted, and checks at `/api/version` that the
+   live site runs the merged commit. The next change is merged after the run on `main` has passed
+   and the live site has been read.
+
+Before an update of `next`, `react` or `react-dom` is merged, the site is also walked in a browser
+on a local build, and its scroll positions are compared with the version before: links home, Back,
+Forward and links within a page, at two screen sizes.
+
+## Package updates
+
+`.github/dependabot.yml` asks GitHub's Dependabot to propose updates once a week, on Monday at
+06:00 South African time: of the npm packages, and of the GitHub Actions the pipeline uses. Minor
+and patch updates of npm packages come together in one pull request, except that `next` and the
+`better-auth` packages each come alone and the Prisma packages come together. A new major version
+of an npm package is not proposed as a routine update. At most two such routine pull requests are
+open at once for the packages and one for the pipeline. The file groups security corrections apart
+from these: one group for the packages and one for the pipeline.
+
+None of these pull requests is merged as it stands. The team makes the update in a pull request of
+its own, which gets its preview and every check, and Dependabot's is then closed.
+
+Dependabot's own pull requests get no preview, so they do not meet this project's rule that a
+change is checked on its preview.
+
+The DevOps engineer deals with each within 7 days of its opening when it corrects a security
+advisory, and within 30 days otherwise: either the team's own pull request is merged, or
+Dependabot's is closed with the reason.
+
+## Rollback
+
+Not yet tried on this project.
+
+The DevOps engineer who owns the hosting connection carries out both steps.
+
+Before every merge, the deployment that is live at that moment is written down as the one to go
+back to, and Vercel's own record is read to confirm it. The new deployment and the live site are
+read within 15 minutes of the deployment going live.
+
+1. **Put the earlier deployment back on the live address.** On the project's overview in Vercel,
+   select **Instant Rollback** on the Production Deployment tile, choose the deployment, and
+   **Confirm Rollback**; or run `vercel rollback <deployment-url>`. On the plan this project is on,
+   only the deployment that was live immediately before can be chosen. Environment variables
+   changed since that deployment was built are not applied to it. A rollback changes the code that
+   is live, not the database.
+2. **Restore normal service.** After a rollback Vercel stops putting new merges on the live address.
+   When the fault has been corrected on `main`, promote the corrected deployment: select **Manage**
+   on the Production Deployment tile, choose it, and **Confirm**; or run
+   `vercel promote <deployment-url>`. New merges then go live by themselves again.
+
+A rollback also takes back every correction made since that deployment, security corrections
+included. The DevSecOps manager is told before it is made, or at once after it when the site is
+down.
+
+Where the fault is older than the deployment before, it is undone by a pull request that reverts
+it, merged like any other change.
+
+## Exceptions
+
+No exception to these rules is recorded for this project. An exception is written here with its
+reason and the name of the founder, Mzwakhe Mokhatla, who allowed it.
+
 ## Custom domain (v1 launch)
 
-The canonical URL used by `sitemap.xml`, `robots.txt`, OG metadata, and the
-JSON-LD Person schema reads from a single source: `src/lib/site-url.ts`.
-Priority order:
+The canonical URL used by `sitemap.xml`, `robots.txt`, OG metadata, the
+JSON-LD schema and email links comes from one place: `src/lib/site-url.ts`.
 
-1. `NEXT_PUBLIC_SITE_URL` (set this in Vercel once a custom domain is
-   attached, e.g. `https://mzwakhe.dev`).
-2. `VERCEL_PROJECT_PRODUCTION_URL` (Vercel injects on production builds).
+1. Production (`VERCEL_ENV=production`): always `https://www.mzwakhemokhatla.co.za`.
+   Page requests that reach a `*.vercel.app` production host are redirected there (308).
+2. `NEXT_PUBLIC_SITE_URL` (local builds).
 3. `VERCEL_URL` (preview deployments).
 4. `http://localhost:3000` for local dev.
 
@@ -1363,45 +1537,89 @@ Priority order:
    - `NEXT_PUBLIC_SITE_URL` = `https://your-domain` (all environments).
    - `BETTER_AUTH_URL` = the same value (production only).
 4. Update `RESEND_FROM` to a sender on your verified domain.
-5. Redeploy. Visit `/sitemap.xml` and `/robots.txt`: they should now
+5. Redeploy. Visit `/sitemap.xml` and `/robots.txt`. They should now
    reference the custom domain.
+
+## Visitor analytics (optional, consent-gated)
+
+Daily visitors and page views run on Google Analytics 4, gated behind the
+cookie banner. It is off until you supply a Measurement ID: no script, no
+cookies, and the CSP stays fully locked down. Leave `NEXT_PUBLIC_GA_MEASUREMENT_ID`
+blank to keep it off.
+
+1. In **Google Analytics → Admin → Data streams**, create a Web stream for the
+   domain and copy the **Measurement ID** (`G-XXXXXXXXXX`).
+2. In **Vercel → Settings → Environment Variables**, set
+   `NEXT_PUBLIC_GA_MEASUREMENT_ID` = that ID (all environments), then redeploy.
+3. GA now loads **only** for visitors who accept the "Analytics" cookie
+   category. Withdrawing consent disables it and clears its cookies. Read the
+   numbers in the GA dashboard (Reports → Realtime / Engagement → Pages).
+4. GA and Speed Insights are given a page's origin and path, so `utm_` marks in a
+   link do not show up there. GA counts a visit that begins on one of the two
+   launch update pages from the next page that is loaded whole.
+
+To verify: set the ID, open the site and click **Accept all**. A `_ga` cookie
+appears and the visit shows up in GA Realtime within a few seconds.
+
+## Launch updates (the upgrades gate)
+
+"Notify me when the updates are done" stores sign-ups in Neon and emails through Resend. Before
+it works in production:
+
+1. Apply the `update_subscriber` migration with [the runbook](docs/runbooks/prisma-migrations.md).
+2. In **Vercel → Settings → Environment Variables**, set `CRON_SECRET` for Production (letters
+   and digits, 16 or more), then redeploy. The daily cron in `vercel.json` sends it to
+   `/api/updates/purge`, which deletes sign-ups left unconfirmed for 7 days, as the privacy
+   policy promises.
+3. Check that `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (or the `KV_REST_API_*`
+   pair) are set, or the forms fall back to a weaker limit kept in server memory.
 
 ## Recruiter auth setup
 
 The `/recruiter` flow is wired to BetterAuth + Prisma + Neon Postgres + Resend.
 
 1. Copy `.env.example` to `.env.local` and fill in:
-   - **DATABASE_URL** / **DIRECT_URL**: Neon pooled + direct connection strings.
+   - **DATABASE_URL** / **DIRECT_URL**: Neon pooled and direct connection strings.
    - **BETTER_AUTH_SECRET**: `openssl rand -base64 32`.
    - **RESEND_API_KEY** + **RESEND_FROM**: verified sender from your Resend domain.
+   - **RECRUITER_BYPASS_EMAILS** + **RECRUITER_BYPASS_UNTIL**: a time-boxed escape from the
+     work-email check, for walking the journey with a personal address. It expires on
+     `RECRUITER_BYPASS_UNTIL` regardless. Leave both blank to keep it off. Never grant admin for
+     this: admin skips the CV entitlement and makes every gate untestable.
 2. Apply the schema and seed the admin whitelist:
    ```bash
-   npx prisma migrate deploy   # or `npx prisma db push` for a first-time setup
+   npx prisma migrate deploy
    npx prisma db seed
    ```
+   The schema is versioned in `prisma/migrations`. A database created earlier with `db push` is
+   adopted once with a baseline; see [docs/runbooks/prisma-migrations.md](docs/runbooks/prisma-migrations.md).
    `mokhatla.mzwakhe@gmail.com` (Mzwakhe Mokhatla) is seeded as the founding admin.
    Additional admins can be added via `POST /api/admin/whitelist { email, name }`
    from any signed-in admin session.
 
 ## Getting Started
 
-First, run the development server:
+Use the Node.js version named in `.nvmrc` and install the packages from the lock file:
+
+```bash
+npm ci
+```
+
+Then run the development server:
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000) with your browser to see the result. If you
+give the server a host, give `localhost`: a local server started on `127.0.0.1` loops on every
+gated page.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+You can start editing the page by modifying `src/app/page.tsx`. The page auto-updates as you edit the file.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The site's font is [Onest](https://github.com/googlefonts/onest). Its files are kept in this
+repository under `src/app/fonts`, with their licence, and are loaded from
+`src/app/fonts/onest.module.css`. No font is downloaded when the site is built.
 
 ## Learn More
 
@@ -1838,7 +2056,12 @@ export const auth = betterAuth({
   session: {
     expiresIn: 60 * 60 * 24 * 14,
     updateAge: 60 * 60 * 24,
-    cookieCache: { enabled: true, maxAge: 60 * 5 },
+    cookieCache: { enabled: false },
+  },
+  databaseHooks: {
+    session: {
+      create: { before: async () => ({ data: { ipAddress: null, userAgent: null } }) },
+    },
   },
   plugins: [
     emailOTP({
@@ -2148,6 +2371,9 @@ function createClient(): PrismaClient {
 }
 export const db: PrismaClient = new Proxy({} as PrismaClient, {
   get(_target, prop, receiver) {
+    if (prop === "_runtimeDataModel" && !globalForPrisma.prisma && !process.env.DATABASE_URL) {
+      return undefined;
+    }
     if (!globalForPrisma.prisma) globalForPrisma.prisma = createClient();
     const value = Reflect.get(globalForPrisma.prisma, prop, receiver);
     return typeof value === "function" ? value.bind(globalForPrisma.prisma) : value;
@@ -2256,17 +2482,8 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
     category: "necessary",
     party: "first",
     purpose:
-      "Identifies your authenticated session after sign-in so you don't have to verify your email on every request.",
+      "Identifies your authenticated session after sign-in so you don't have to verify your email on every request. On this site the name may begin with __Secure-.",
     duration: "14 days",
-  },
-  {
-    name: "better-auth.session_data",
-    storage: "cookie",
-    category: "necessary",
-    party: "first",
-    purpose:
-      "Short-lived cache of your session so pages can render without an extra database lookup.",
-    duration: "5 minutes",
   },
   {
     name: "consent",
@@ -2326,33 +2543,20 @@ export function inventoryByCategory(category: CookieCategory): readonly CookieEn
 ### `src/lib/privacy/log.ts`
 
 ```typescript
-import { createHash } from "node:crypto";
-import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { COOKIE_POLICY_VERSION } from "./policy";
 export type ConsentActionKind = "grant" | "withdraw" | "update" | "accept_terms" | "accept_privacy";
-function hashedClientId(ip: string | null, ua: string | null): string {
-  return createHash("sha256")
-    .update(`${ip ?? "unknown"}|${ua ?? "unknown"}`)
-    .digest("hex");
-}
 export async function logConsent(args: {
   userId?: string | null;
   action: ConsentActionKind;
   payload: unknown;
 }): Promise<void> {
-  const hdrs = await headers();
-  const ip = hdrs.get("x-forwarded-for")?.split(",")[0]?.trim() ?? hdrs.get("x-real-ip") ?? null;
-  const ua = hdrs.get("user-agent");
   await db.consentLog.create({
     data: {
       userId: args.userId ?? null,
-      clientId: args.userId ? null : hashedClientId(ip, ua),
       action: args.action,
       payload: args.payload as object,
       policyVer: COOKIE_POLICY_VERSION,
-      ipAddress: ip ?? null,
-      userAgent: ua ?? null,
     },
   });
 }
@@ -2361,7 +2565,7 @@ export async function logConsent(args: {
 ### `src/lib/privacy/policy.ts`
 
 ```typescript
-export const PRIVACY_POLICY_VERSION = "2026-06-23.v1";
+export const PRIVACY_POLICY_VERSION = "2026-12-28.v12";
 export const COOKIE_POLICY_VERSION = "2026-06-23.v1";
 export const TERMS_VERSION = "2026-06-23.v1";
 export const DATA_CONTROLLER = {
@@ -2912,8 +3116,12 @@ export function LegalLayout({
 }
 
 .legal-body a {
-  color: var(--candy, #2563eb);
+  color: #286b8e;
   text-decoration: underline;
+}
+
+[data-theme="dark"] .legal-body a {
+  color: var(--candy);
 }
 
 .legal-body strong {
@@ -3907,9 +4115,56 @@ export function ConsentProvider({ children }: { children: React.ReactNode }): Re
 export { ACCEPT_ALL, DEFAULT_REJECTED };
 ```
 
+### `src/components/privacy/CookiePreferences.tsx`
+
+```tsx
+"use client";
+import { useConsent } from "./ConsentProvider";
+import "./consent.css";
+
+export function CookiePreferences(): React.ReactElement {
+  const { reopen } = useConsent();
+  return (
+    <button type="button" className="cookie-preferences" onClick={reopen}>
+      Cookie preferences
+    </button>
+  );
+}
+```
+
 ### `src/components/privacy/consent.css`
 
 ```css
+.cookie-preferences {
+  display: block;
+  min-height: 44px;
+  margin: 0 auto;
+  padding: 0 16px;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: 600 13px / 1.4 var(--font-onest, ui-sans-serif, system-ui, sans-serif);
+  cursor: pointer;
+}
+
+.cookie-preferences:hover {
+  text-decoration: underline;
+}
+
+.cookie-preferences:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
+  border-radius: 12px;
+}
+
+body:has(.foot) .cookie-preferences {
+  display: none;
+}
+
+body:has(.next-error-h1) .cookie-preferences {
+  color: inherit;
+}
+
 .consent {
   position: fixed;
   bottom: 16px;
@@ -3957,9 +4212,13 @@ html[data-theme="dark"] .consent {
 }
 
 .consent-copy a {
-  color: var(--candy, #2563eb);
+  color: #2a6f93;
   text-decoration: underline;
   font-weight: 600;
+}
+
+[data-theme="dark"] .consent-copy a {
+  color: var(--candy);
 }
 
 .consent-actions {
@@ -4246,7 +4505,7 @@ export function Approved({ account, onSignOut, onDeleted }: ApprovedProps): Reac
     if (
       typeof window !== "undefined" &&
       !window.confirm(
-        "Delete your account and all data we hold? This can't be undone. You'll need to request access again to download the CV.",
+        "Delete your account? This can't be undone. The access requests sent with this email are deleted with it, including any still waiting for an answer. Not deleted: my emails about them, requests sent under another address, contact messages and a launch update sign-up. To have those deleted, write to the address in the Privacy Policy. Cookie answers you gave while signed out are not linked to your account, so they stay. You'll need to request access again to download the CV.",
       )
     ) {
       return;
@@ -4257,7 +4516,7 @@ export function Approved({ account, onSignOut, onDeleted }: ApprovedProps): Reac
       method: "DELETE",
     });
     if (!res.ok) return;
-    toast.success("Your account and data were deleted.");
+    toast.success("Your account was deleted.");
     if (onDeleted) onDeleted();
     else onSignOut();
   };
@@ -4308,6 +4567,11 @@ export function Approved({ account, onSignOut, onDeleted }: ApprovedProps): Reac
         <p>
           Under GDPR and similar laws you can ask me for a copy of everything I hold about you or to
           delete it entirely.
+        </p>
+        <p>
+          The buttons below cover your account and the access requests sent with this email. They do
+          not cover everything, such as contact messages or a launch update sign-up: for the rest,
+          email the address in the Privacy Policy.
         </p>
         <div className="privacy-tools-actions">
           <button type="button" className="signout" onClick={handleExport}>
@@ -4492,8 +4756,12 @@ type OtpProps = Readonly<{
   onVerify: (entered: string) => void;
   error?: string;
   onResend: () => void;
+  signIn?: Readonly<{
+    onDifferentEmail: () => void;
+    onRequestAccess: () => void;
+  }>;
 }>;
-export function Otp({ email, onVerify, error, onResend }: OtpProps): React.ReactElement {
+export function Otp({ email, onVerify, error, onResend, signIn }: OtpProps): React.ReactElement {
   const [digits, setDigits] = useState<string[]>(() => Array(OTP_LENGTH).fill(""));
   const refs = useRef<Array<HTMLInputElement | null>>([]);
   useEffect(() => {
@@ -4536,12 +4804,34 @@ export function Otp({ email, onVerify, error, onResend }: OtpProps): React.React
   const joined = digits.join("");
   const allFilled = joined.length === OTP_LENGTH;
   const handleVerify = (): void => onVerify(joined);
+  const resend = (
+    <a
+      role="button"
+      tabIndex={0}
+      onClick={onResend}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") onResend();
+      }}
+      className="resend"
+    >
+      Resend
+    </a>
+  );
   return (
     <>
       <Dots step={1} />
       <h1 className="t">Check your inbox</h1>
       <p className="sub">
-        Enter the 6-digit code sent to <b>{email}</b> to confirm it&apos;s yours.
+        {signIn ? (
+          <>
+            If <b>{email}</b> has access, you should get a 6-digit code within a minute. Enter it
+            below.
+          </>
+        ) : (
+          <>
+            Enter the 6-digit code sent to <b>{email}</b> to confirm it&apos;s yours.
+          </>
+        )}
       </p>
 
       <div className="otp" aria-label="Verification code">
@@ -4581,22 +4871,29 @@ export function Otp({ email, onVerify, error, onResend }: OtpProps): React.React
 
       <div className="note">
         <span className="b">Heads up</span>
-        <div>
-          The code lands in your inbox within a few seconds and expires in 5 minutes. Didn&apos;t
-          get it?{" "}
-          <a
-            role="button"
-            tabIndex={0}
-            onClick={onResend}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") onResend();
-            }}
-            style={{ color: "var(--candy)", fontWeight: 700 }}
-          >
-            Resend
-          </a>
-        </div>
+        {signIn ? (
+          <div>
+            Nothing yet? Check the spelling of the address and your spam folder, then press {resend}
+            . A code expires in 5 minutes.
+          </div>
+        ) : (
+          <div>
+            The code lands in your inbox within a few seconds and expires in 5 minutes. Didn&apos;t
+            get it? {resend}
+          </div>
+        )}
       </div>
+      {signIn ? (
+        <div className="alt">
+          <button type="button" className="signout" onClick={signIn.onDifferentEmail}>
+            Use a different email
+          </button>
+          {" · "}
+          <button type="button" className="signout" onClick={signIn.onRequestAccess}>
+            Request access
+          </button>
+        </div>
+      ) : null}
     </>
   );
 }
@@ -4688,9 +4985,10 @@ type SignInProps = Readonly<{
   onBack: () => void;
   onCode: (email: string) => void;
   onNewHere: () => void;
+  initial?: string;
 }>;
-export function SignIn({ onBack, onCode, onNewHere }: SignInProps): React.ReactElement {
-  const [email, setEmail] = useState("");
+export function SignIn({ onBack, onCode, onNewHere, initial }: SignInProps): React.ReactElement {
+  const [email, setEmail] = useState(initial ?? "");
   const [error, setError] = useState<string | undefined>();
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>): void => {
     e.preventDefault();
@@ -4992,7 +5290,7 @@ export function TopBar(): React.ReactElement {
           </button>
           <Link href="/" className="backlink">
             <IconBack />
-            Back to site
+            <span className="backlink-words">Back to site</span>
           </Link>
         </div>
       </div>
@@ -6248,9 +6546,19 @@ function errorResponse(err: unknown): Response {
 ### `src/app/api/auth/[...all]/route.ts`
 
 ```typescript
-import { toNextJsHandler } from "better-auth/next-js";
-import { auth } from "@/lib/auth/server";
-export const { GET, POST } = toNextJsHandler(auth.handler);
+export const dynamic = "force-dynamic";
+
+function closed(): Response {
+  return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+}
+
+export function GET(): Response {
+  return closed();
+}
+
+export function POST(): Response {
+  return closed();
+}
 ```
 
 ### `src/app/api/privacy/consent/route.ts`
@@ -6298,8 +6606,12 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth/server";
 import { db } from "@/lib/db";
 import { getSessionContext } from "@/lib/auth/admin";
-export async function DELETE(): Promise<Response> {
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
+export async function DELETE(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const ctx = await getSessionContext();
     if (!ctx) {
       return NextResponse.json({ message: "Sign in required." }, { status: 401 });
@@ -6313,11 +6625,13 @@ export async function DELETE(): Promise<Response> {
         { status: 403 },
       );
     }
-    const hdrs = await headers();
+    await db.$transaction([
+      db.accessRequest.deleteMany({ where: { email: ctx.email } }),
+      db.user.delete({ where: { id: ctx.userId } }),
+    ]);
     try {
-      await auth.api.signOut({ headers: hdrs });
+      await auth.api.signOut({ headers: await headers() });
     } catch {}
-    await db.user.delete({ where: { id: ctx.userId } });
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("[recruiter/account] delete failed", err);
@@ -6345,7 +6659,14 @@ export async function GET(): Promise<Response> {
         recruiterProfile: true,
         sessions: { select: { id: true, ipAddress: true, userAgent: true, createdAt: true } },
         consentLogs: {
-          select: { action: true, payload: true, policyVer: true, createdAt: true },
+          select: {
+            action: true,
+            payload: true,
+            policyVer: true,
+            ipAddress: true,
+            userAgent: true,
+            createdAt: true,
+          },
           orderBy: { createdAt: "asc" },
         },
       },
@@ -6353,6 +6674,11 @@ export async function GET(): Promise<Response> {
     if (!user) {
       return NextResponse.json({ message: "Account not found." }, { status: 404 });
     }
+    const accessRequests = await db.accessRequest.findMany({
+      where: { email: ctx.email },
+      omit: { reviewToken: true },
+      orderBy: { createdAt: "asc" },
+    });
     const snapshot = {
       exportedAt: new Date().toISOString(),
       policyVersions: {
@@ -6376,6 +6702,7 @@ export async function GET(): Promise<Response> {
       },
       profile: user.recruiterProfile,
       sessions: user.sessions,
+      accessRequests,
     };
     return new NextResponse(JSON.stringify(snapshot, null, 2), {
       status: 200,
@@ -6450,9 +6777,13 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth/server";
 import { db } from "@/lib/db";
 import { isWhitelisted } from "@/lib/auth/admin";
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export async function POST(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const payload = await request.json().catch(() => null);
     const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
     if (!EMAIL_RE.test(email)) {
@@ -6490,10 +6821,14 @@ import { auth } from "@/lib/auth/server";
 import { isWhitelisted } from "@/lib/auth/admin";
 import { db } from "@/lib/db";
 import { fetchAccount } from "@/lib/auth/profile";
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const OTP_RE = /^\d{6}$/;
 export async function POST(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const payload = await request.json().catch(() => null);
     const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
     const otp = typeof payload?.otp === "string" ? payload.otp.trim() : "";
@@ -6546,8 +6881,12 @@ export async function POST(request: Request): Promise<Response> {
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth/server";
-export async function POST(): Promise<Response> {
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
+export async function POST(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const hdrs = await headers();
     await auth.api.signOut({ headers: hdrs });
     return NextResponse.json({ ok: true });
@@ -6566,8 +6905,12 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth/server";
 import { isWhitelisted } from "@/lib/auth/admin";
 import { validateSignup } from "@/lib/auth/validation";
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
 export async function POST(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const payload = await request.json().catch(() => null);
     const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
     const adminGate = email ? await isWhitelisted(email) : false;
@@ -6604,9 +6947,13 @@ import { fetchAccount } from "@/lib/auth/profile";
 import { validateSignup } from "@/lib/auth/validation";
 import { logConsent } from "@/lib/privacy/log";
 import { PRIVACY_POLICY_VERSION, TERMS_VERSION } from "@/lib/privacy/policy";
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
 const OTP_RE = /^\d{6}$/;
 export async function POST(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const payload = await request.json().catch(() => null);
     const otp = typeof payload?.otp === "string" ? payload.otp.trim() : "";
     if (!OTP_RE.test(otp)) {
@@ -8531,7 +8878,10 @@ html[data-theme="light"] .ai-showcase .bg-fade {
 }
 .foot-legal a,
 .foot-legal-btn {
-  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--card-fg);
   text-decoration: none;
   font-weight: 600;
   background: none;
@@ -8543,7 +8893,7 @@ html[data-theme="light"] .ai-showcase .bg-fade {
 }
 .foot-legal a:hover,
 .foot-legal-btn:hover {
-  color: var(--fg);
+  text-decoration: underline;
 }
 
 @media (max-width: 860px) {
@@ -8931,6 +9281,7 @@ import { ThemeScript } from "@/components/ThemeScript";
 import { Toaster } from "@/components/primitives/Toaster";
 import { ConsentProvider } from "@/components/privacy/ConsentProvider";
 import { ConsentBanner } from "@/components/privacy/ConsentBanner";
+import { CookiePreferences } from "@/components/privacy/CookiePreferences";
 import { SITE } from "@/lib/constants";
 import { SITE_URL } from "@/lib/site-url";
 import "./globals.css";
@@ -9094,6 +9445,7 @@ export default function RootLayout({ children }: RootLayoutProps): React.ReactEl
         <Loader />
         <ConsentProvider>
           {children}
+          <CookiePreferences />
           <ConsentBanner />
         </ConsentProvider>
         <Toaster />
@@ -9116,7 +9468,7 @@ export const metadata: Metadata = {
 };
 export default function CookiePage(): React.ReactElement {
   return (
-    <LegalLayout title="Cookie Policy" version={COOKIE_POLICY_VERSION} updatedAt="23 June 2026">
+    <LegalLayout title="Cookie Policy" version={COOKIE_POLICY_VERSION} updatedAt="28 December 2026">
       <h2>About this list</h2>
       <p>
         Every cookie and browser-storage key this site sets is listed below. The list is rendered
@@ -9168,9 +9520,10 @@ export default function CookiePage(): React.ReactElement {
 
       <h2>Changing your mind</h2>
       <p>
-        Click <strong>&ldquo;Cookie preferences&rdquo;</strong> in the footer at any time to reopen
-        the consent banner. Withdrawing consent does not retroactively erase data we already had
-        your permission to process. See the <a href="/legal/privacy">Privacy Policy</a> for that.
+        Click <strong>&ldquo;Cookie preferences&rdquo;</strong> at the bottom of any page to reopen
+        the consent banner at any time. Withdrawing consent does not retroactively erase data we
+        already had your permission to process. See the <a href="/legal/privacy">Privacy Policy</a>{" "}
+        for that.
       </p>
     </LegalLayout>
   );
@@ -9182,14 +9535,18 @@ export default function CookiePage(): React.ReactElement {
 ```tsx
 import type { Metadata } from "next";
 import { LegalLayout } from "@/components/legal/LegalLayout";
-import { DATA_CONTROLLER, DATA_RETENTION_DAYS, PRIVACY_POLICY_VERSION } from "@/lib/privacy/policy";
+import { DATA_CONTROLLER, PRIVACY_POLICY_VERSION } from "@/lib/privacy/policy";
+const SINCE = "27 December 2026";
+const ASKED = "27 December 2026";
+const ENTERED = "27 December 2026";
+const UPDATED = "28 December 2026";
 export const metadata: Metadata = {
   title: "Privacy Policy",
   description: "How Mzwakhe Mokhatla handles personal data on this site.",
 };
 export default function PrivacyPage(): React.ReactElement {
   return (
-    <LegalLayout title="Privacy Policy" version={PRIVACY_POLICY_VERSION} updatedAt="23 June 2026">
+    <LegalLayout title="Privacy Policy" version={PRIVACY_POLICY_VERSION} updatedAt={UPDATED}>
       <h2>Who I am</h2>
       <p>
         This site is operated personally by <strong>{DATA_CONTROLLER.name}</strong>, based in{" "}
@@ -9204,20 +9561,55 @@ export default function PrivacyPage(): React.ReactElement {
       </p>
       <ul>
         <li>
-          <strong>Account details</strong>, your full name, work email, company, role you&apos;re
-          hiring for, and a company website / LinkedIn URL. You give this when you request access.
+          <strong>Account details</strong>: when you enter the emailed code at guest, executive or
+          recruiter entry, the site makes an account with your email address, if you have none yet,
+          also if you go no further. It holds your name and email; recruiter sign-up adds your
+          company, the role you&apos;re hiring for and a company website / LinkedIn URL.
+        </li>
+        <li>
+          <strong>Access requests</strong>: when you ask for access through guest or executive
+          entry, I keep your name, your email, what you asked for, your message, when you sent it,
+          and what I decided and when. I use these to answer you. From {ASKED}, no network address
+          or browser details are saved with a request. Requests sent on or before {ASKED} may still
+          hold them; these have not yet been removed. A request stays until you ask me to delete it,
+          or until you delete your account with &ldquo;Delete my account&rdquo;, if the request was
+          sent with that account&apos;s email. Each request is also emailed to me, and that copy
+          stays until I delete it; ask me and I will delete both.
+        </li>
+        <li>
+          <strong>Contact messages</strong>: when you use the contact form, your name, your email,
+          what it is about and your message are emailed to me. The site does not save them in its
+          database. I keep the email until I delete it; ask me and I will. Sending one counts
+          attempts by network address for a short time, to stop abuse.
         </li>
         <li>
           <strong>Authentication data</strong>, a one-time code emailed to your inbox, plus a
           session token after verification so you stay signed in.
         </li>
         <li>
-          <strong>Technical metadata</strong>, IP address and user-agent of the device that signed
-          in, captured for fraud prevention and audit logs.
+          <strong>Sign-ins</strong>: each time you enter a code, at any entry, I keep when that
+          sign-in started and when it runs out, so that you stay signed in. From {ENTERED}, no
+          network address or browser details are kept with a new sign-in. Sign-ins made on or before{" "}
+          {ENTERED} may still hold them; these have not yet been removed. Guest and executive entry
+          make an account too: to delete it with its sign-ins, open <code>/recruiter</code>, sign in
+          with the same email and use &ldquo;Delete my account&rdquo;.
         </li>
         <li>
-          <strong>Consent records</strong>, your cookie choices and policy acceptance, so I can
-          prove consent was given (GDPR Article 7).
+          <p>
+            <strong>Consent records</strong>: when you answer the cookie banner, or accept the Terms
+            and this policy, I keep what you chose or accepted, what kind of answer it was, the
+            policy version, the time, your account if you were signed in and, for an acceptance made
+            through guest or executive entry, which of those two you used. From {SINCE}, a new
+            record holds no network address and no browser details. I keep these as a record of
+            consent (GDPR Article 7). A record made while you are signed out does not say who made
+            it. Saving a banner answer also counts attempts by network address for a short time, to
+            stop abuse; that count is not part of the record.
+          </p>
+          <p>
+            Records saved on or before {SINCE} may still hold your network address, your browser
+            details and, if you were signed out, a code made from the two. These have not yet been
+            removed.
+          </p>
         </li>
       </ul>
       <p>
@@ -9228,12 +9620,14 @@ export default function PrivacyPage(): React.ReactElement {
       <h2>Lawful basis</h2>
       <ul>
         <li>
-          <strong>Contract / pre-contract</strong> (GDPR Art. 6(1)(b)), you provide your details to
-          take a step toward a hiring conversation.
+          <strong>Contract / pre-contract</strong> (GDPR Art. 6(1)(b)), you give your details, at
+          sign-up or in an access request, to take a step toward a hiring conversation or to get the
+          access you ask for.
         </li>
         <li>
-          <strong>Legitimate interest</strong> (Art. 6(1)(f)), fraud prevention and audit logs of
-          who accessed the CV.
+          <strong>Legitimate interest</strong> (Art. 6(1)(f)), stopping abuse of the site, answering
+          the messages you send me, and anonymous cookieless performance monitoring (Vercel Speed
+          Insights).
         </li>
         <li>
           <strong>Consent</strong> (Art. 6(1)(a)), non-essential cookies and any future analytics.
@@ -9243,8 +9637,8 @@ export default function PrivacyPage(): React.ReactElement {
       <h2>Who processes the data with me</h2>
       <ul>
         <li>
-          <strong>Neon</strong> (Postgres database, EU-West-2), stores user records and consent
-          logs.
+          <strong>Neon</strong> (Postgres database), stores user records, access requests and
+          consent logs.
         </li>
         <li>
           <strong>Resend</strong>, delivers the one-time verification code to your inbox.
@@ -9260,29 +9654,43 @@ export default function PrivacyPage(): React.ReactElement {
 
       <h2>Retention</h2>
       <p>
-        Recruiter accounts are kept for {DATA_RETENTION_DAYS} days from your last sign-in and are
-        then either deleted or anonymised, unless you ask me to delete them sooner. Audit logs
-        (sign-ins, consent events) are kept for 24 months for security and legal reasons, then
-        deleted.
+        An account is kept until you delete it or ask me to delete it. Its sign-ins and the consent
+        records linked to it go with it. When you delete it with &ldquo;Delete my account&rdquo;, so
+        do the access requests sent with its email. Consent records that are not linked to an
+        account are kept with no end date. None of these is deleted by age. A sign-in that has run
+        out may be removed if its browser comes back with it.
       </p>
 
       <h2>Your rights</h2>
       <p>Under GDPR and similar laws (UK GDPR, POPIA, CCPA), you have the right to:</p>
       <ul>
         <li>
-          <strong>Access</strong>, export everything I hold about you as JSON via{" "}
-          <code>/recruiter</code> → &ldquo;Export my data&rdquo;.
+          <strong>Access</strong>, export your account data as JSON via <code>/recruiter</code> →
+          &ldquo;Export my data&rdquo;. The file includes the access requests sent with your
+          account&apos;s email. It does not hold everything: contact messages, a launch update
+          sign-up, the emails I received about your requests and requests sent under another address
+          are not in it. Email me and I will send you those. Cookie answers you gave while signed
+          out are not in the file either, because they are not linked to an account. For each
+          sign-in the file gives when it started and, where an older one still holds them, the
+          network address and browser details. It does not give when it was renewed or runs out.
         </li>
         <li>
           <strong>Rectification</strong>, update your name, company, role, and URL by going through
           sign-up again with the same email.
         </li>
         <li>
-          <strong>Erasure</strong>, delete your account and all associated profile data via{" "}
-          <code>/recruiter</code> → &ldquo;Delete my account&rdquo;.
+          <strong>Erasure</strong>, delete your account via <code>/recruiter</code> → &ldquo;Delete
+          my account&rdquo;. Your profile data and the access requests sent with your account&apos;s
+          email are deleted with it. Contact messages, a launch update sign-up, the emails I
+          received about your requests and requests sent under another address do not go with it:
+          email me and I will delete them. For a request sent under another address, you can also
+          sign in with that address and delete its account. Cookie answers you gave while signed out
+          are not deleted with your account either, because they are not linked to it.
         </li>
         <li>
-          <strong>Withdraw consent</strong>, reopen the cookie banner at any time from the footer.
+          <strong>Withdraw consent</strong>, reopen the cookie banner at any time with &ldquo;Cookie
+          preferences&rdquo; at the bottom of any page. If you change your answer to no,
+          Google&apos;s cookies are removed from this browser and counting stops in every open tab.
         </li>
         <li>
           <strong>Object / restrict</strong>, email me and I&apos;ll comply within 30 days (usually
@@ -9296,15 +9704,16 @@ export default function PrivacyPage(): React.ReactElement {
 
       <h2>International transfers</h2>
       <p>
-        Data is processed primarily in the EU (Neon EU-West-2, Resend EU region) and may transit
-        through Vercel&apos;s global edge network. Standard contractual clauses (or the equivalent
-        transfer mechanism) are in place with each processor.
+        My database is kept by Neon. The part of the site that saves data runs on Vercel in
+        Washington, D.C., United States, and traffic may pass through Vercel&apos;s network in other
+        places. Standard contractual clauses (or the equivalent transfer mechanism) are in place
+        with each processor.
       </p>
 
       <h2>Changes to this policy</h2>
       <p>
-        When this policy changes materially, the version string at the top of the page is bumped and
-        you will be asked to re-confirm consent on your next visit.
+        When this policy changes materially, the version at the top of the page changes. A new
+        version of this policy does not by itself bring back the cookie banner.
       </p>
     </LegalLayout>
   );
@@ -9461,6 +9870,7 @@ const screenVariants = {
   exit: { opacity: 0, y: -14 },
 };
 const screenTransition = { duration: 0.45, ease: EASE };
+const CODE_MAY_COME = "If this address has access, you should get a code within a minute.";
 export default function RecruiterPage(): React.ReactElement {
   const [step, setStep] = useState<Step>("gate");
   const [mode, setMode] = useState<Mode>("signup");
@@ -9514,7 +9924,7 @@ export default function RecruiterPage(): React.ReactElement {
       body: JSON.stringify({ email }),
     });
     if (!res.ok) return;
-    toast.success(`Code sent to ${email}`);
+    toast(CODE_MAY_COME);
     setStep("otp");
   }, []);
   const handleOtpVerify = useCallback(
@@ -9573,7 +9983,7 @@ export default function RecruiterPage(): React.ReactElement {
         method: "POST",
         body: JSON.stringify({ email: signinEmail }),
       });
-      if (res.ok) toast.success("New code sent.");
+      if (res.ok) toast(CODE_MAY_COME);
     }
   }, [mode, signupDraft, signinEmail]);
   const runScreening = useCallback(async (): Promise<{
@@ -9671,6 +10081,7 @@ export default function RecruiterPage(): React.ReactElement {
               ) : null}
               {step === "signin" ? (
                 <SignIn
+                  initial={signinEmail}
                   onBack={() => setStep("gate")}
                   onCode={handleSignInSubmit}
                   onNewHere={() => {
@@ -9685,6 +10096,21 @@ export default function RecruiterPage(): React.ReactElement {
                   error={otpError}
                   onVerify={handleOtpVerify}
                   onResend={handleResend}
+                  signIn={
+                    mode === "signin"
+                      ? {
+                          onDifferentEmail: () => {
+                            setOtpError(undefined);
+                            setStep("signin");
+                          },
+                          onRequestAccess: () => {
+                            setOtpError(undefined);
+                            setMode("signup");
+                            setStep("signup");
+                          },
+                        }
+                      : undefined
+                  }
                 />
               ) : null}
               {step === "screening" && account ? (
@@ -9711,6 +10137,7 @@ export default function RecruiterPage(): React.ReactElement {
 ```css
 :root {
   --candy: #b2d5e5;
+  --link: var(--candy);
   --font: var(--font-onest), "Onest", system-ui, sans-serif;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -9728,10 +10155,11 @@ html[data-theme="light"] {
   --field-line: rgba(2, 8, 12, 0.12);
   --field-focus: #06181f;
   --accent: var(--candy);
+  --link: #2a6f93;
   --btn: #07090a;
   --btn-fg: #eef5f8;
   --ok: #1f8a5b;
-  --warn: #b5742a;
+  --warn: #96601f;
   --glass: rgba(255, 255, 255, 0.6);
   --glass-line: rgba(255, 255, 255, 0.8);
   --shadow: 0 40px 90px -50px rgba(20, 50, 65, 0.5);
@@ -9845,6 +10273,25 @@ input {
 }
 .backlink:hover {
   transform: translateY(-1px);
+}
+.backlink svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+@media (width < 375px) {
+  .backlink {
+    justify-content: center;
+    width: 44px;
+    padding: 0;
+  }
+  .backlink-words {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 
 .stage {
@@ -10088,6 +10535,22 @@ html[data-theme="light"] .alt a {
 html[data-theme="light"] .note .b {
   color: #2a6f93;
 }
+.resend {
+  position: relative;
+  color: var(--link);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.resend::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 44px;
+  transform: translateY(-50%);
+}
 .note code {
   font-weight: 700;
   color: var(--fg);
@@ -10212,7 +10675,7 @@ html[data-theme="light"] .note .b {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  align-self: start;
+  justify-self: start;
   margin-top: 8px;
   font-size: 11.5px;
   font-weight: 600;
@@ -10222,6 +10685,19 @@ html[data-theme="light"] .note .b {
   background: color-mix(in oklab, var(--ok) 14%, transparent);
   padding: 6px 12px;
   border-radius: 30px;
+}
+html[data-theme="light"] .who .badge {
+  color: #186a46;
+}
+.who .badge svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+@media (width < 360px) {
+  .who .badge {
+    padding: 6px 10px;
+  }
 }
 .dl {
   display: flex;
@@ -10248,13 +10724,18 @@ html[data-theme="light"] .note .b {
 .signout {
   background: none;
   border: none;
-  color: var(--muted);
-  font-size: 13px;
+  color: var(--link);
+  font-size: 14px;
+  font-weight: 600;
+  min-height: 44px;
   cursor: pointer;
   margin-top: 18px;
   font-family: inherit;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+.alt .signout {
+  margin-top: 0;
 }
 
 .howto {
@@ -10317,7 +10798,7 @@ html[data-theme="light"] .note .b {
   flex-shrink: 0;
 }
 .consent-check a {
-  color: var(--candy);
+  color: var(--link);
   font-weight: 600;
   text-decoration: underline;
 }
@@ -10331,6 +10812,12 @@ html[data-theme="light"] .note .b {
   margin-top: 18px;
   border-top: 1px solid var(--border, rgba(10, 10, 10, 0.08));
   padding-top: 16px;
+}
+html[data-theme="light"] .privacy-tools {
+  --muted: #5d6b72;
+}
+html[data-theme="dark"] .privacy-tools {
+  --muted: #8496a0;
 }
 .privacy-tools summary {
   font-size: 13px;
@@ -10591,7 +11078,13 @@ describe("HomePage composition", () => {
 
 ```tsx
 jest.mock("framer-motion");
+jest.mock("react-hot-toast", () => ({
+  __esModule: true,
+  default: Object.assign(jest.fn(), { error: jest.fn(), success: jest.fn() }),
+}));
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import toast from "react-hot-toast";
 import RecruiterPage from "@/app/recruiter/page";
 const originalFetch = global.fetch;
 function jsonResponse(body: unknown, status = 200): Response {
@@ -10644,6 +11137,65 @@ describe("RecruiterPage auto-resume", () => {
     await waitFor(() =>
       expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/Download my CV/i),
     );
+  });
+});
+describe("RecruiterPage sign-in", () => {
+  const SAID = "If this address has access, you should get a code within a minute.";
+  const REFUSED = "That code doesn't match. Try again.";
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+  it("says one sentence after sending and after Resend, and leads back or on", async () => {
+    const user = userEvent.setup();
+    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const url = input.toString();
+      if (url.includes("/session")) return jsonResponse({ account: null });
+      return url.includes("/verify") ? jsonResponse({ message: REFUSED }, 401) : jsonResponse({});
+    }) as unknown as typeof global.fetch;
+    const send = (): Promise<void> =>
+      user.click(screen.getByRole("button", { name: /Send sign-in code/i }));
+    render(<RecruiterPage />);
+    await user.click(await screen.findByRole("button", { name: /I already have access/i }));
+    await user.type(screen.getByLabelText(/Work email/i), "jordan@acme.co");
+    await send();
+    expect(await screen.findByText(/you should get a 6-digit code/)).toHaveTextContent(
+      "If jordan@acme.co has access",
+    );
+    await user.click(screen.getByText("Resend"));
+    await waitFor(() => expect(jest.mocked(toast).mock.calls).toEqual([[SAID], [SAID]]));
+    expect(toast.success).not.toHaveBeenCalled();
+    await user.click(screen.getByLabelText("Digit 1 of 6"));
+    await user.paste("123456");
+    await user.click(screen.getByRole("button", { name: /Verify email/i }));
+    await screen.findByText(REFUSED);
+    await user.click(screen.getByText("Use a different email", { selector: "button" }));
+    expect(await screen.findByLabelText(/Work email/i)).toHaveValue("jordan@acme.co");
+    await send();
+    await screen.findByText("Check your inbox");
+    expect(screen.queryByText(REFUSED)).toBeNull();
+    await user.click(screen.getByText("Request access", { selector: "button" }));
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("Request access");
+  });
+  it("keeps the code screen of sign-up as it was, on sending and on Resend", async () => {
+    const user = userEvent.setup();
+    jest.clearAllMocks();
+    mockSession(null);
+    render(<RecruiterPage />);
+    await user.click(await screen.findByRole("button", { name: /Request access/i }));
+    await user.type(screen.getByLabelText(/Full name/i), "Jo P");
+    await user.type(screen.getByLabelText(/Work email/i), "j@a.co");
+    await user.type(screen.getByLabelText(/^Company$/i), "Acme");
+    await user.type(screen.getByLabelText(/Hiring for/i), "Lead");
+    await user.type(screen.getByLabelText(/LinkedIn/i), "ac.me");
+    await user.click(screen.getByLabelText(/Recruiter Terms/i));
+    await user.click(screen.getByLabelText(/Privacy Policy/i));
+    await user.click(screen.getByRole("button", { name: /Send verification code/i }));
+    expect(await screen.findByText(/Enter the 6-digit code sent to/)).toHaveTextContent("j@a.co");
+    expect(screen.queryByText("Use a different email")).toBeNull();
+    await user.click(screen.getByText("Resend"));
+    const told = [["Code sent to j@a.co"], ["New code sent."]];
+    await waitFor(() => expect(jest.mocked(toast.success).mock.calls).toEqual(told));
+    expect(toast).not.toHaveBeenCalled();
   });
 });
 ```
@@ -10955,7 +11507,42 @@ import userEvent from "@testing-library/user-event";
 import { Otp } from "@/components/recruiter/Otp";
 const inputs = (): HTMLInputElement[] =>
   Array.from(document.querySelectorAll(".otp input")) as HTMLInputElement[];
+const LINE =
+  "If jordan@acme.co has access, you should get a 6-digit code within a minute. Enter it below.";
+const NOTE =
+  "Nothing yet? Check the spelling of the address and your spam folder, then press Resend. A code expires in 5 minutes.";
+const WAS = [
+  "Enter the 6-digit code sent to jordan@acme.co to confirm it's yours.",
+  "The code lands in your inbox within a few seconds and expires in 5 minutes. Didn't get it? Resend",
+];
 describe("Otp", () => {
+  it("at sign-in says what to expect and leads to another address or the request form", async () => {
+    const signIn = { onDifferentEmail: jest.fn(), onRequestAccess: jest.fn() };
+    const user = userEvent.setup();
+    const { container } = render(
+      <Otp email="jordan@acme.co" onVerify={() => {}} onResend={() => {}} {...{ signIn }} />,
+    );
+    for (const words of [LINE, NOTE]) expect(container).toHaveTextContent(words);
+    for (const words of WAS) expect(container).not.toHaveTextContent(words);
+    screen.getByText("Use a different email", { selector: "button" }).focus();
+    await user.keyboard("{Enter}");
+    expect(
+      [signIn.onDifferentEmail, signIn.onRequestAccess].map((f) => f.mock.calls.length),
+    ).toEqual([1, 0]);
+    screen.getByText("Request access", { selector: "button" }).focus();
+    await user.keyboard(" ");
+    expect(signIn.onRequestAccess).toHaveBeenCalledTimes(1);
+  });
+  it("elsewhere is as it was", () => {
+    const { container } = render(
+      <Otp email="jordan@acme.co" onVerify={() => {}} onResend={() => {}} />,
+    );
+    for (const words of WAS) expect(container).toHaveTextContent(words);
+    expect(screen.queryAllByRole("button").map((button) => button.textContent)).toEqual([
+      "Verify email",
+      "Resend",
+    ]);
+  });
   it("renders 6 inputs and the email in the note", () => {
     render(<Otp email="jordan@acme.co" onVerify={() => {}} onResend={() => {}} />);
     expect(inputs().length).toBe(6);
