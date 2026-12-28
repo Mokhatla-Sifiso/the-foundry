@@ -44,11 +44,7 @@ const page = (): React.ReactElement => (
   </ConsentProvider>
 );
 const names = (): string[] =>
-  document.cookie
-    .split("; ")
-    .filter(Boolean)
-    .map((one) => one.split("=")[0])
-    .sort();
+  [...document.cookie.matchAll(/([^=; ]+)=[^;]*/g)].map(([, name]) => name).sort();
 const stopped = (): unknown => (window as unknown as Record<string, unknown>)[STOP] ?? false;
 const wait = (time: number): Promise<void> =>
   act(async () => void (await jest.advanceTimersByTimeAsync(time)));
@@ -72,7 +68,6 @@ const YES = "Accept all";
 
 const leaves = (): void => {
   cleanup();
-  document.body.replaceChildren();
   Reflect.deleteProperty(window, STOP);
   expect(STOP in window).toBe(false);
   given.mockClear();

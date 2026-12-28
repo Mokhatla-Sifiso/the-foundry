@@ -1,11 +1,5 @@
 import { act, render } from "@testing-library/react";
-import {
-  ACCEPT_ALL,
-  DEFAULT_REJECTED,
-  parseConsent,
-  serializeConsent,
-  type ConsentRecord,
-} from "@/lib/privacy/consent";
+import { parseConsent, serializeConsent, type ConsentRecord } from "@/lib/privacy/consent";
 
 const mockUseConsent = jest.fn();
 const gaPageViewSpy = jest.fn();
@@ -34,7 +28,7 @@ jest.mock("@/lib/analytics/ga", () => ({
 import { GoogleAnalytics } from "@/components/analytics/GoogleAnalytics";
 
 function record(analytics: boolean): ConsentRecord | null {
-  const raw = serializeConsent(analytics ? ACCEPT_ALL : DEFAULT_REJECTED);
+  const raw = serializeConsent({ necessary: true, functional: false, analytics });
   document.cookie = `consent=${raw}; Path=/`;
   return parseConsent(raw);
 }

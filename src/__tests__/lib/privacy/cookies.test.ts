@@ -28,7 +28,8 @@ describe("the list of cookies", () => {
     const text = render(CookiePage()).container.textContent ?? "";
     expect(text).toContain(`request. ${NOTE}14 days`);
     const [, day] = /Version 2026-11-11\.v5 · last updated (\d+ \w+ \d{4})/.exec(text) ?? [];
-    expect(Date.parse(`${day} UTC`)).toBeGreaterThanOrEqual(Date.UTC(2026, 11, 27));
+    expect(Date.parse(`${day} UTC`)).toBeGreaterThanOrEqual(Date.UTC(2026, 11, 28));
+    expect(text.match(/2 years, or until you change your answer to no/g)).toHaveLength(2);
   });
 
   it("says on the cookie page where the banner is opened again", () => {
