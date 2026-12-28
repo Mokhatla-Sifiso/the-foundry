@@ -1,6 +1,8 @@
-import { act, render, screen } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { act, render, screen, within } from "@testing-library/react";
 import { useEffect } from "react";
 import { StatusPage } from "@/components/upgrades/StatusPage";
+import { DATA_CONTROLLER } from "@/lib/privacy/policy";
 import { confirmView, unsubscribeView } from "@/lib/updates/pages";
 
 jest.mock("@/hooks/useTapeScene", () => ({
@@ -39,6 +41,32 @@ describe("StatusPage", () => {
       "/upgrades",
     );
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("writes to the contact address from a link that does not work, and still leads home", () => {
+    const { container } = render(<StatusPage view={unsubscribeView({ token: "half-a-code" })} />);
+    expect(screen.getByRole("link", { name: "Email me" })).toHaveAttribute(
+      "href",
+      `mailto:${DATA_CONTROLLER.email}?subject=Unsubscribe%20me`,
+    );
+    expect(within(screen.getByRole("banner")).getByRole("link")).toHaveAttribute("href", "/");
+    expect(container.innerHTML).not.toContain("half-a-code");
+  });
+
+  it("grows with its words, and keeps the bar at the top above them", () => {
+    const { container } = render(<StatusPage view={unsubscribeView({ status: "invalid" })} />);
+    const style = document.createElement("style");
+    style.textContent = ["gate", "status"]
+      .map((name) => readFileSync(`src/components/upgrades/${name}.css`, "utf8"))
+      .join("\n");
+    container.append(style);
+    const main = screen.getByRole("main");
+    const [bar, words, stage] = [screen.getByRole("banner"), main, main.parentElement!].map((el) =>
+      getComputedStyle(el),
+    );
+    expect(Number(bar.zIndex)).toBeGreaterThan(Number(words.zIndex));
+    expect([bar.position, words.position, stage.height]).toEqual(["absolute", "relative", "auto"]);
+    expect(stage.marginBottom).toBe("var(--ug-consent-inset, 0px)");
   });
 
   it("hides the tape from assistive technology", () => {
