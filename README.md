@@ -131,8 +131,8 @@ To make a release:
    reopens it once. Missing or skipped checks never count as passed.
 3. The change log is read whole, and the security approval is added as the last line of the
    description. The job removes that line when it writes the text again.
-4. When the four checks have passed on the latest commit, it is squashed like any other change. The
-   job then makes the tag and the release.
+4. When every check has passed on the latest commit, it is squashed like any other change. The job
+   then makes the tag and the release.
 
 So the title of every pull request is written as a line of the public change log. In the text of a
 merge no line begins like a title, `Release-As:` is not used, and `BREAKING CHANGE:` only when it is
