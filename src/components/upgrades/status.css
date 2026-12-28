@@ -3,6 +3,9 @@
   height: auto;
   min-height: max(360px, 100svh - var(--ug-consent-inset, 0px));
 }
+.ug-stage:has(> .ug-page) > .ug-bar {
+  z-index: 3;
+}
 .ug-page {
   position: relative;
   z-index: 2;

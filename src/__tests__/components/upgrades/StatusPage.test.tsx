@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { act, render, screen, within } from "@testing-library/react";
 import { useEffect } from "react";
 import { StatusPage } from "@/components/upgrades/StatusPage";
@@ -50,6 +51,21 @@ describe("StatusPage", () => {
     );
     expect(within(screen.getByRole("banner")).getByRole("link")).toHaveAttribute("href", "/");
     expect(container.innerHTML).not.toContain("half-a-code");
+  });
+
+  it("grows with its words, and keeps the bar at the top above them", () => {
+    const { container } = render(<StatusPage view={unsubscribeView({ status: "invalid" })} />);
+    const style = document.createElement("style");
+    style.textContent = ["gate", "status"]
+      .map((name) => readFileSync(`src/components/upgrades/${name}.css`, "utf8"))
+      .join("\n");
+    container.append(style);
+    const main = screen.getByRole("main");
+    const [bar, words, stage] = [screen.getByRole("banner"), main, main.parentElement!].map((el) =>
+      getComputedStyle(el),
+    );
+    expect(Number(bar.zIndex)).toBeGreaterThan(Number(words.zIndex));
+    expect([bar.position, words.position, stage.height]).toEqual(["absolute", "relative", "auto"]);
   });
 
   it("hides the tape from assistive technology", () => {
