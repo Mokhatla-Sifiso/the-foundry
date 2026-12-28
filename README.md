@@ -85,8 +85,16 @@ enforces the pull request and its checks, not the security approval.
    pipeline's run on `main`.
 5. The pipeline runs again on `main`. After the deployment the DevOps engineer reads the live site
    by hand, with `GET` requests only and nothing submitted, and checks at `/api/version` that the
-   live site runs the merged commit. The next change is merged after the run on `main` has passed
-   and the live site has been read.
+   live site runs the merged commit.
+6. When Vercel reports the deployment as live, `.github/workflows/smoke.yml` reads the live site by
+   itself, with `GET` requests only and no secret. It fails when the live site does not run the
+   newest commit on `main`, or when a page, the gate, a security header or the font is not as
+   expected. A failed run is red under Actions, "Smoke test"; it changes nothing and rolls nothing
+   back. A run marked as skipped has read nothing. Somebody who can write to the repository can
+   also start it there by hand, and switch it off with "Disable workflow".
+
+The next change is merged after the run on `main` and the smoke test have passed and the live site
+has been read.
 
 Before an update of `next`, `react` or `react-dom` is merged, the site is also walked in a browser
 on a local build, and its scroll positions are compared with the version before: links home, Back,
