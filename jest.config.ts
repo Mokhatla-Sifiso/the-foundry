@@ -5,6 +5,7 @@ const createJestConfig = nextJest({ dir: "./" });
 
 const NODE_TESTS = "\\.node\\.test\\.tsx?$";
 const WWW_TESTS = "\\.www\\.test\\.tsx?$";
+const NOT_JEST = ["/node_modules/", "/.next/", "<rootDir>/e2e/"];
 
 const shared: Config = {
   setupFilesAfterEnv: ["<rootDir>/jest.setup.ts"],
@@ -18,7 +19,7 @@ export default async function config(): Promise<Config> {
     ...shared,
     displayName: "dom",
     testEnvironment: "jsdom",
-    testPathIgnorePatterns: ["/node_modules/", "/.next/", NODE_TESTS, WWW_TESTS],
+    testPathIgnorePatterns: [...NOT_JEST, NODE_TESTS, WWW_TESTS],
   })();
   const www = await createJestConfig({
     ...shared,
@@ -26,14 +27,14 @@ export default async function config(): Promise<Config> {
     testEnvironment: "jsdom",
     testEnvironmentOptions: { url: "https://www.site.example.co.za/" },
     testRegex: WWW_TESTS,
-    testPathIgnorePatterns: ["/node_modules/", "/.next/"],
+    testPathIgnorePatterns: NOT_JEST,
   })();
   const node = await createJestConfig({
     ...shared,
     displayName: "node",
     testEnvironment: "node",
     testRegex: NODE_TESTS,
-    testPathIgnorePatterns: ["/node_modules/", "/.next/"],
+    testPathIgnorePatterns: NOT_JEST,
   })();
   return {
     coverageProvider: "v8",
