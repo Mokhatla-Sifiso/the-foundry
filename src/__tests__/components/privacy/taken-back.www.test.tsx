@@ -12,7 +12,13 @@ jest.mock("next/navigation", () => ({ usePathname: () => mockPathname }));
 jest.mock("@/lib/analytics/ga", () => {
   process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID = "G-TEST12345";
   const real = jest.requireActual<typeof import("@/lib/analytics/ga")>("@/lib/analytics/ga");
-  return { ...real, isGaConfigured: () => mockConfigured && real.isGaConfigured() };
+  return {
+    ...real,
+    get GA_MEASUREMENT_ID() {
+      return mockConfigured ? real.GA_MEASUREMENT_ID : "";
+    },
+    isGaConfigured: () => mockConfigured && real.isGaConfigured(),
+  };
 });
 
 import { useLayoutEffect } from "react";
