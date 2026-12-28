@@ -390,7 +390,10 @@ describe("the migration check", () => {
   });
 
   it("ignores every approval for the live database", async () => {
-    const dir = made([{ up: LOSE, down: BACK, approved: approval(LOSE) }]);
+    const dir = made([
+      { up: LOSE, down: BACK, approved: approval(LOSE) },
+      { up: ADD, down: DROP },
+    ]);
     const { code, out } = await check(dir, ["--for-live"]);
     expect(out).toMatch(/gone: column thing\.note/);
     expect(code).toBe(1);
