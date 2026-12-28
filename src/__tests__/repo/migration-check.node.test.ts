@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -17,6 +17,10 @@ const GROWS =
   'DO $$ BEGIN IF EXISTS (SELECT 1 FROM "thing") THEN CREATE INDEX "extra" ON "thing" ("note"); END IF; END $$;';
 const LINKED =
   'CREATE TABLE "part" ("id" TEXT PRIMARY KEY, "of" TEXT REFERENCES "thing" ON DELETE CASCADE);';
+const MORE = `ALTER TABLE "thing" ADD CONSTRAINT "c" CHECK ("id" <> ''); CREATE TYPE "k" AS ENUM ('v');
+  CREATE FUNCTION f() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
+  CREATE TRIGGER "t" BEFORE INSERT ON "thing" FOR EACH ROW EXECUTE FUNCTION f();`;
+const LINK = "a link to 0_init";
 
 jest.setTimeout(60_000);
 
@@ -208,12 +212,18 @@ const REFUSED: [string, Change[], RegExp][] = [
     /restore rows of thing/,
   ],
   [
+    "a down file that leaves a constraint, a list value, a function and a trigger",
+    [{ up: MORE, down: "SELECT 1;" }],
+    /restore constraint thing\.c, value k\.v, function f\(\), trigger thing\.t/,
+  ],
+  [
     "a table without a made-up row",
     [
       { up: LINKED, down: 'DROP TABLE "part";' },
       { up: ADD, down: DROP },
+      { up: DROP, down: ADD },
     ],
-    /no made-up row: part/,
+    /1_change: no made-up row: part/,
   ],
   [
     "a table without a made-up row that the last migration adds",
@@ -343,11 +353,14 @@ describe("the migration check", () => {
     ["a folder before the baseline", "00_early/migration.sql", BASE, /first migration must be/],
     ["a folder not named as a migration", "later/migration.sql", BASE, /not named as/],
     ["an empty migration", "0_init/migration.sql", "", /migration\.sql is missing/],
+    ["a broken baseline", "0_init/migration.sql", `${BASE}--;\n;no;`, /statement 2: .*\(part of/],
+    ["a folder that is a link", "20270101000000_change", LINK, /_change: a symbolic link/],
   ])("refuses %s", async (_name, file, text, reason) => {
     const dir = made([]);
     const at = path.join(dir, "prisma/migrations", file);
     mkdirSync(path.dirname(at), { recursive: true });
     if (text === null) rmSync(at);
+    else if (text === LINK) symlinkSync("0_init", at);
     else writeFileSync(at, text);
     const { code, out } = await check(dir);
     expect(out).toMatch(reason);

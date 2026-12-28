@@ -36,6 +36,8 @@ const accessRequest = db.accessRequest as unknown as {
   update: jest.Mock;
 };
 
+const KEPT = ["detail", "email", "kind", "message", "name", "reviewToken", "status", "tier"];
+
 beforeEach(() => {
   jest.clearAllMocks();
   accessRequest.create.mockResolvedValue({});
@@ -65,10 +67,9 @@ describe("createDemoRequest", () => {
         detail: { slot: "Tuesday 3pm", topic: "Platform architecture" },
         message: "Looking forward to it",
         status: "pending",
-        ipAddress: "198.51.100.7",
-        userAgent: "exec-agent",
       }),
     });
+    expect(Object.keys(accessRequest.create.mock.calls[0][0].data).sort()).toEqual(KEPT);
   });
 
   it("emails the owner and a demo receipt to the requester", async () => {
@@ -99,8 +100,8 @@ describe("createRepoRequest", () => {
     repos: "the-foundry, studiosync",
     purpose: "Security review",
     message: "Two-week window",
-    ip: null,
-    ua: null,
+    ip: "198.51.100.7",
+    ua: "exec-agent",
   };
 
   it("persists a pending executive repo request", async () => {
@@ -115,10 +116,9 @@ describe("createRepoRequest", () => {
         detail: { repos: "the-foundry, studiosync", purpose: "Security review" },
         message: "Two-week window",
         status: "pending",
-        ipAddress: null,
-        userAgent: null,
       }),
     });
+    expect(Object.keys(accessRequest.create.mock.calls[0][0].data).sort()).toEqual(KEPT);
   });
 
   it("emails the owner and a repo receipt to the requester", async () => {

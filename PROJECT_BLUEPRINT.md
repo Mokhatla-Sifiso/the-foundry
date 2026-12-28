@@ -171,6 +171,7 @@ the-foundry/
    │  ├─ site-url.ts constants.ts colors.ts db.ts api.ts recruiter.ts lenis-bus.ts
    │  ├─ auth/{server,client,admin,email,profile,validation}.ts
    │  └─ privacy/{policy,cookies,consent,log}.ts
+   ├─ test-support/style-sheets.ts  reads the style sheets for the tests: colours, contrast, sizes
    └─ __tests__/…                  22 suites / 102 tests mirroring src structure
 ```
 
@@ -259,7 +260,7 @@ App Router, RSC-by-default. Client components are explicitly `"use client"` (all
 - **Full metadata** (`export const metadata`): `metadataBase` from `SITE_URL`; title default `"Mzwakhe Mokhatla, Software Engineer"` with template `%s · Mzwakhe Mokhatla`; a long SEO description; a `keywords` array; `authors/creator/publisher/applicationName`; `category:"technology"`; `alternates.canonical:"/"`; **OpenGraph** (type website, `en_ZA`, portrait 1200×630) and **Twitter** (`summary_large_image`); `robots` (index/follow + googleBot `max-image-preview:large`, `max-snippet:-1`); `icons.apple: SITE.portrait`.
 - **Viewport** (`export const viewport`): `themeColor` per color scheme (`#e9f1f5` light / `#020202` dark), `width:device-width`, `initialScale:1`.
 - **`StructuredData()`** injects two JSON-LD `<script type="application/ld+json">` blocks: a **Person** (name, url, image, email, telephone, jobTitle, description, PostalAddress Pretoria/South Africa, `worksFor` MTN + Accenture, `knowsAbout` skill list) and a **WebSite**.
-- **`RootLayout`** renders `<html lang="en" className={onest.variable} data-scroll-behavior="smooth" suppressHydrationWarning>` → `<head>` with `<ThemeScript />` + `<StructuredData />` → `<body>` with the `#loader` markup, `<Loader />`, `<ConsentProvider>{children}<ConsentBanner /></ConsentProvider>`, and `<Toaster />`.
+- **`RootLayout`** renders `<html lang="en" className={onest.variable} data-scroll-behavior="smooth" suppressHydrationWarning>` → `<head>` with `<ThemeScript />` + `<StructuredData />` → `<body>` with the `#loader` markup, `<Loader />`, `<ConsentProvider>{children}<CookiePreferences /><ConsentBanner /></ConsentProvider>`, and `<Toaster />`.
 - **`suppressHydrationWarning` on `<html>` is load-bearing** (see Section 11): the pre-hydration `ThemeScript` sets `data-theme` on `<html>`, which React's SSR output doesn't contain; without the suppress, React throws a hydration mismatch that cascades into an `insertBefore` NotFoundError.
 - **`data-scroll-behavior="smooth"` on `<html>` is load-bearing:** `globals.css` sets smooth scrolling, and without this attribute the framework's own scroll after a page change is animated and a link home can end at the bottom of the page.
 
@@ -470,6 +471,7 @@ The most substantial subsystem: a passwordless, email-OTP recruiter access flow 
 - `emailAndPassword: { enabled: false }` (OTP only).
 - `user.additionalFields.name` is `{ type:"string", required:false, input:false }`. **required:false + input:false is deliberate**: making `name` required broke OTP sign-in (the schema default is `""`, filled later from the signup form/whitelist).
 - `session`: `expiresIn: 14 days`, `updateAge: 1 day`, `cookieCache: { enabled:false }`.
+- `databaseHooks.session.create.before`: a new sign-in is saved with `ipAddress` and `userAgent` empty, at every way in.
 - `plugins`: `emailOTP({ otpLength:6, expiresIn: 5 min, allowedAttempts:5, overrideDefaultEmailVerification:true, sendVerificationOTP → sendOtpEmail(email, otp) })`, then `nextCookies()`.
 - The catch-all route `app/api/auth/[...all]/route.ts` answers 404 to GET and POST and imports nothing: no page uses the library's own addresses, and the site calls the library inside the server.
 - **Client** (`lib/auth/client.ts`): `createAuthClient({ baseURL: NEXT_PUBLIC_AUTH_URL ?? "/", plugins:[emailOTPClient()] })`; re-exports `useSession`, `signOut`.
@@ -544,15 +546,17 @@ Enterprise-grade consent + data-subject rights, tuned for GDPR / CCPA / POPIA.
 
 **Cookie inventory (`lib/privacy/cookies.ts`)**: `CookieCategory = "necessary" | "functional" | "analytics"`. `COOKIE_INVENTORY` documents each real cookie/storage item: `better-auth.session_token` (necessary, 14d), `consent` (necessary, 12mo), `studio-theme` (functional, localStorage). `CATEGORY_META` gives label/description/`alwaysOn` per category (necessary alwaysOn); `CATEGORY_ORDER`; `inventoryByCategory()`.
 
-**Consent record (`lib/privacy/consent.ts`)**: the `consent` cookie stores `{ v, ts, choices:{necessary:true, functional, analytics} }`, URI-encoded JSON, `Max-Age = 1 year`. `parseConsent` returns `null` if the version doesn't match the current policy (so a policy bump re-prompts everyone). `serializeConsent` stamps the current version + `Date.now()`. `DEFAULT_REJECTED` (only necessary) / `ACCEPT_ALL`. `isGranted(record, category)`: necessary always true.
+**Consent record (`lib/privacy/consent.ts`)**: the `consent` cookie stores `{ v, ts, choices:{necessary:true, functional, analytics} }`, URI-encoded JSON, `Max-Age = 1 year`. `parseConsent` returns `null` if the version doesn't match the current policy (so a policy bump re-prompts everyone). `serializeConsent` stamps the current version + `Date.now()`. `DEFAULT_REJECTED` (only necessary) / `ACCEPT_ALL`. `isGranted(record, category)`: necessary always true. `savedAnswer()` is the raw text of the cookie, or `null`. By Google's guide, its script reads `ga-disable-<ID>` before it sets a cookie or sends data: `beginGa()` gives it a getter that is `true` unless the saved answer is letter for letter the one the page began with, and that one allows analytics. Without a saved yes, `clearGaCookies()` removes Google's cookies at every load, on the host name and each name above it.
 
-**ConsentProvider (`components/privacy/ConsentProvider.tsx`)**: React context. On mount reads + parses the cookie; `resolved` is true only if a valid record exists (else the banner shows). `save(choices, action)` writes the cookie (`SameSite=Lax`, `Secure` on https), updates state, closes the banner, and **fires `POST /api/privacy/consent`** to audit-log the choice. `reopen()/close()` control the "Cookie preferences" re-open path. A `NOOP_CONSENT` fallback keeps `useConsent()` safe outside the provider.
+**ConsentProvider (`components/privacy/ConsentProvider.tsx`)**: React context. Reads + parses the cookie each time it is drawn, so the answer given last, in whichever tab, is the one shown; `resolved` is true only if a valid record exists (else the banner shows). `save(choices, action)` writes the cookie (`SameSite=Lax`, `Secure` on https), updates state, closes the banner, and **fires `POST /api/privacy/consent`** to audit-log the choice. `reopen()/close()` control the "Cookie preferences" re-open path. A `NOOP_CONSENT` fallback keeps `useConsent()` safe outside the provider.
+
+**CookiePreferences (`components/privacy/CookiePreferences.tsx`)**: one quiet button at the end of every page that calls `reopen()`. The layout renders it once; `consent.css` hides it where the page has its footer, which has a button of its own.
 
 **ConsentBanner (`components/privacy/ConsentBanner.tsx`)**: a `motion.aside role="dialog"` that slides up when `!resolved || open`. Two views: the **summary** (three actions: "Reject non-essential" → `save(DEFAULT_REJECTED,"withdraw")`, "Customise", "Accept all" → `save(ACCEPT_ALL,"grant")`) and the **customise** panel (per-category toggles from `CATEGORY_ORDER`, necessary disabled/always-on, each with an expandable `<details>` listing the actual cookies; "Save preferences" → `save(draft,"update")`). Links to `/legal/cookies` and `/legal/privacy`.
 
-**Consent audit log (`lib/privacy/log.ts`)**: `logConsent({ userId?, action, payload })` writes a `ConsentLog` row with the request IP (`x-forwarded-for` first hop, else `x-real-ip`) and user-agent. For anonymous consent it stores a **SHA-256 hash of `ip|ua` as `clientId`** (pseudonymous, no raw PII tied to the record); for signed-in users it stores `userId` and null clientId. `action ∈ {grant, withdraw, update, accept_terms, accept_privacy}`; `policyVer` stamped.
+**Consent record in the database (`lib/privacy/log.ts`)**: `logConsent({ userId?, action, payload })` writes a `ConsentLog` row with exactly four fields: `userId` (or `null`), `action`, `payload` and `policyVer` (the cookie policy's version); the table adds the id and the time. It reads no request header and names no other column, so `clientId`, `ipAddress` and `userAgent` are empty in every row it writes, for a banner answer and for an acceptance alike. `action ∈ {grant, withdraw, update, accept_terms, accept_privacy}`.
 
-**`POST /api/privacy/consent`**: validates the action against the allowed set and that `choices` is an object, resolves the (optional) session, and `logConsent`s. Always safe (500 on unexpected error, but never throws to the client UI).
+**`POST /api/privacy/consent`**: first `isSameOrigin(request.headers)`: another origin gets 403 with the fixed words and nothing else is done; a request that names no origin passes. Then the limiter `privacy-consent` by network address (429), which is not saved with the choice. Then the body: at most 1,000 characters, exactly `action` (grant, withdraw or update) and `choices` (`necessary` true, `functional` and `analytics` booleans), else 400. It resolves the (optional) session and `logConsent`s. 500 with a fixed message on an unexpected error.
 
 **DSAR** (data-subject access requests): export via `GET /api/recruiter/data` (§17.4), erasure via `DELETE /api/recruiter/account` (§17.4).
 
@@ -583,7 +587,7 @@ Enterprise-grade consent + data-subject rights, tuned for GDPR / CCPA / POPIA.
 
 ## 21. Testing
 
-- **`jest.config.ts`** via `next/jest`: `testEnvironment: jsdom`, `coverageProvider: v8`, `setupFilesAfterEach: jest.setup.ts`, `moduleNameMapper @/ → src/`. Coverage is **collected from `src/lib/**`and`src/hooks/**`** with **gates: lib & hooks ≥ 80% lines/statements/functions, ≥ 70% branches** (global thresholds 0: the point is to gate the pure logic, not the presentational components).
+- **`jest.config.ts`** via `next/jest`: `testEnvironment: jsdom` (files named `*.node.test.ts` run in Node, files named `*.www.test.tsx` on a made-up address that begins with `www.`), `coverageProvider: v8`, `setupFilesAfterEach: jest.setup.ts`, `moduleNameMapper @/ → src/`. Coverage is **collected from `src/lib/**`and`src/hooks/**`** with **gates: lib & hooks ≥ 80% lines/statements/functions, ≥ 70% branches** (global thresholds 0: the point is to gate the pure logic, not the presentational components).
 - **`jest.setup.ts`**: imports `@testing-library/jest-dom` and shims `matchMedia`, `IntersectionObserver`, `ResizeObserver` for jsdom.
 - **`__mocks__/framer-motion.tsx`**: replaces `motion.*` with plain elements (strips animation props) so components render deterministically; `__mocks__/lenis.ts`: no-op.
 - **22 suites / 102 tests** mirror `src/` under `src/__tests__/…`, covering `lib` (colors, constants, recruiter validation), `hooks` (useInView, useTheme), components (Loader, ThemeScript, Nav/Menu, the recruiter components incl. Otp/SignUp/Screening/Approved/Gate/Field/Dots, and the section peak behavior in `AISection.peak.test.tsx`), and app (layout, page, recruiter-page). All 102 pass on the current tree.
@@ -610,6 +614,8 @@ On pull requests a `pull-request-shape` job also runs `.github/scripts/pull-requ
 A `production-audit` job ("Dependency audit") runs `.github/scripts/production-audit.mjs` on both events. In a temporary folder it cuts a copy of the lock file down to what `dependencies` brings, installing nothing, and fails if the list differs from `package-lock.json` or lacks a package it needs. It then audits a known vulnerable package, which the answer must rate critical, to show that the service answers, and then the list. A high or critical advisory fails it, and so does an audit it could not ask or read. There is no ignore list. It reads the advisories that `npm audit` knows of, so a passed audit does not mean that no weakness is known. Packages under `devDependencies`, used only to build or test the site, are not covered. A newly published advisory can fail it when nothing has changed.
 
 Two hooks in `.githooks` repeat part of this on the machine once `core.hooksPath` points there (see the readme below). `commit-msg` reads the same title rule as the `pull-request-shape` job, from `.github/scripts/title-rule.mjs`. `pre-push` reads that rule again for every commit no remote holds yet, then runs the type check and the tests on the checked-out commit only, without the variables that `.env.example` names, and only when the pushed commit is that one and the folder matches it.
+
+`node .github/scripts/migration-check.mjs` applies every migration in `prisma/migrations` to an empty PostgreSQL inside its own process (`@electric-sql/pglite`), first straight through and then one at a time over the made-up rows in `prisma/made-up-data`. After each one it runs the `down.sql`, and the structure and the rows must be what they were; then it applies the migration again. It fails on a folder that is a symbolic link or is not named as a migration, on a missing file, on a statement that fails, on a table without a made-up row, and when the two ways end differently. It reads no settings file and no database address.
 
 ---
 
@@ -1554,6 +1560,9 @@ blank to keep it off.
 3. GA now loads **only** for visitors who accept the "Analytics" cookie
    category. Withdrawing consent disables it and clears its cookies. Read the
    numbers in the GA dashboard (Reports → Realtime / Engagement → Pages).
+4. GA and Speed Insights are given a page's origin and path, so `utm_` marks in a
+   link do not show up there. GA counts a visit that begins on one of the two
+   launch update pages from the next page that is loaded whole.
 
 To verify: set the ID, open the site and click **Accept all**. A `_ga` cookie
 appears and the visit shows up in GA Realtime within a few seconds.
@@ -2055,6 +2064,11 @@ export const auth = betterAuth({
     updateAge: 60 * 60 * 24,
     cookieCache: { enabled: false },
   },
+  databaseHooks: {
+    session: {
+      create: { before: async () => ({ data: { ipAddress: null, userAgent: null } }) },
+    },
+  },
   plugins: [
     emailOTP({
       otpLength: 6,
@@ -2474,7 +2488,7 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
     category: "necessary",
     party: "first",
     purpose:
-      "Identifies your authenticated session after sign-in so you don't have to verify your email on every request.",
+      "Identifies your authenticated session after sign-in so you don't have to verify your email on every request. On this site the name may begin with __Secure-.",
     duration: "14 days",
   },
   {
@@ -2535,33 +2549,20 @@ export function inventoryByCategory(category: CookieCategory): readonly CookieEn
 ### `src/lib/privacy/log.ts`
 
 ```typescript
-import { createHash } from "node:crypto";
-import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { COOKIE_POLICY_VERSION } from "./policy";
 export type ConsentActionKind = "grant" | "withdraw" | "update" | "accept_terms" | "accept_privacy";
-function hashedClientId(ip: string | null, ua: string | null): string {
-  return createHash("sha256")
-    .update(`${ip ?? "unknown"}|${ua ?? "unknown"}`)
-    .digest("hex");
-}
 export async function logConsent(args: {
   userId?: string | null;
   action: ConsentActionKind;
   payload: unknown;
 }): Promise<void> {
-  const hdrs = await headers();
-  const ip = hdrs.get("x-forwarded-for")?.split(",")[0]?.trim() ?? hdrs.get("x-real-ip") ?? null;
-  const ua = hdrs.get("user-agent");
   await db.consentLog.create({
     data: {
       userId: args.userId ?? null,
-      clientId: args.userId ? null : hashedClientId(ip, ua),
       action: args.action,
       payload: args.payload as object,
       policyVer: COOKIE_POLICY_VERSION,
-      ipAddress: ip ?? null,
-      userAgent: ua ?? null,
     },
   });
 }
@@ -2570,7 +2571,7 @@ export async function logConsent(args: {
 ### `src/lib/privacy/policy.ts`
 
 ```typescript
-export const PRIVACY_POLICY_VERSION = "2026-06-23.v1";
+export const PRIVACY_POLICY_VERSION = "2026-12-28.v12";
 export const COOKIE_POLICY_VERSION = "2026-06-23.v1";
 export const TERMS_VERSION = "2026-06-23.v1";
 export const DATA_CONTROLLER = {
@@ -3121,8 +3122,12 @@ export function LegalLayout({
 }
 
 .legal-body a {
-  color: var(--candy, #2563eb);
+  color: #286b8e;
   text-decoration: underline;
+}
+
+[data-theme="dark"] .legal-body a {
+  color: var(--candy);
 }
 
 .legal-body strong {
@@ -4116,9 +4121,56 @@ export function ConsentProvider({ children }: { children: React.ReactNode }): Re
 export { ACCEPT_ALL, DEFAULT_REJECTED };
 ```
 
+### `src/components/privacy/CookiePreferences.tsx`
+
+```tsx
+"use client";
+import { useConsent } from "./ConsentProvider";
+import "./consent.css";
+
+export function CookiePreferences(): React.ReactElement {
+  const { reopen } = useConsent();
+  return (
+    <button type="button" className="cookie-preferences" onClick={reopen}>
+      Cookie preferences
+    </button>
+  );
+}
+```
+
 ### `src/components/privacy/consent.css`
 
 ```css
+.cookie-preferences {
+  display: block;
+  min-height: 44px;
+  margin: 0 auto;
+  padding: 0 16px;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: 600 13px / 1.4 var(--font-onest, ui-sans-serif, system-ui, sans-serif);
+  cursor: pointer;
+}
+
+.cookie-preferences:hover {
+  text-decoration: underline;
+}
+
+.cookie-preferences:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
+  border-radius: 12px;
+}
+
+body:has(.foot) .cookie-preferences {
+  display: none;
+}
+
+body:has(.next-error-h1) .cookie-preferences {
+  color: inherit;
+}
+
 .consent {
   position: fixed;
   bottom: 16px;
@@ -4166,9 +4218,13 @@ html[data-theme="dark"] .consent {
 }
 
 .consent-copy a {
-  color: var(--candy, #2563eb);
+  color: #2a6f93;
   text-decoration: underline;
   font-weight: 600;
+}
+
+[data-theme="dark"] .consent-copy a {
+  color: var(--candy);
 }
 
 .consent-actions {
@@ -4455,7 +4511,7 @@ export function Approved({ account, onSignOut, onDeleted }: ApprovedProps): Reac
     if (
       typeof window !== "undefined" &&
       !window.confirm(
-        "Delete your account and all data we hold? This can't be undone. You'll need to request access again to download the CV.",
+        "Delete your account? This can't be undone. The access requests sent with this email are deleted with it, including any still waiting for an answer. Not deleted: my emails about them, requests sent under another address, contact messages and a launch update sign-up. To have those deleted, write to the address in the Privacy Policy. Cookie answers you gave while signed out are not linked to your account, so they stay. You'll need to request access again to download the CV.",
       )
     ) {
       return;
@@ -4466,7 +4522,7 @@ export function Approved({ account, onSignOut, onDeleted }: ApprovedProps): Reac
       method: "DELETE",
     });
     if (!res.ok) return;
-    toast.success("Your account and data were deleted.");
+    toast.success("Your account was deleted.");
     if (onDeleted) onDeleted();
     else onSignOut();
   };
@@ -4517,6 +4573,11 @@ export function Approved({ account, onSignOut, onDeleted }: ApprovedProps): Reac
         <p>
           Under GDPR and similar laws you can ask me for a copy of everything I hold about you or to
           delete it entirely.
+        </p>
+        <p>
+          The buttons below cover your account and the access requests sent with this email. They do
+          not cover everything, such as contact messages or a launch update sign-up: for the rest,
+          email the address in the Privacy Policy.
         </p>
         <div className="privacy-tools-actions">
           <button type="button" className="signout" onClick={handleExport}>
@@ -4757,7 +4818,7 @@ export function Otp({ email, onVerify, error, onResend, signIn }: OtpProps): Rea
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") onResend();
       }}
-      style={{ color: "var(--candy)", fontWeight: 700 }}
+      className="resend"
     >
       Resend
     </a>
@@ -5235,7 +5296,7 @@ export function TopBar(): React.ReactElement {
           </button>
           <Link href="/" className="backlink">
             <IconBack />
-            Back to site
+            <span className="backlink-words">Back to site</span>
           </Link>
         </div>
       </div>
@@ -6551,8 +6612,12 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth/server";
 import { db } from "@/lib/db";
 import { getSessionContext } from "@/lib/auth/admin";
-export async function DELETE(): Promise<Response> {
+import { isSameOrigin, NOT_FROM_THIS_SITE } from "@/lib/request";
+export async function DELETE(request: Request): Promise<Response> {
   try {
+    if (!isSameOrigin(request.headers)) {
+      return NextResponse.json({ message: NOT_FROM_THIS_SITE }, { status: 403 });
+    }
     const ctx = await getSessionContext();
     if (!ctx) {
       return NextResponse.json({ message: "Sign in required." }, { status: 401 });
@@ -6566,11 +6631,13 @@ export async function DELETE(): Promise<Response> {
         { status: 403 },
       );
     }
-    const hdrs = await headers();
+    await db.$transaction([
+      db.accessRequest.deleteMany({ where: { email: ctx.email } }),
+      db.user.delete({ where: { id: ctx.userId } }),
+    ]);
     try {
-      await auth.api.signOut({ headers: hdrs });
+      await auth.api.signOut({ headers: await headers() });
     } catch {}
-    await db.user.delete({ where: { id: ctx.userId } });
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("[recruiter/account] delete failed", err);
@@ -6598,7 +6665,14 @@ export async function GET(): Promise<Response> {
         recruiterProfile: true,
         sessions: { select: { id: true, ipAddress: true, userAgent: true, createdAt: true } },
         consentLogs: {
-          select: { action: true, payload: true, policyVer: true, createdAt: true },
+          select: {
+            action: true,
+            payload: true,
+            policyVer: true,
+            ipAddress: true,
+            userAgent: true,
+            createdAt: true,
+          },
           orderBy: { createdAt: "asc" },
         },
       },
@@ -6606,6 +6680,11 @@ export async function GET(): Promise<Response> {
     if (!user) {
       return NextResponse.json({ message: "Account not found." }, { status: 404 });
     }
+    const accessRequests = await db.accessRequest.findMany({
+      where: { email: ctx.email },
+      omit: { reviewToken: true },
+      orderBy: { createdAt: "asc" },
+    });
     const snapshot = {
       exportedAt: new Date().toISOString(),
       policyVersions: {
@@ -6629,6 +6708,7 @@ export async function GET(): Promise<Response> {
       },
       profile: user.recruiterProfile,
       sessions: user.sessions,
+      accessRequests,
     };
     return new NextResponse(JSON.stringify(snapshot, null, 2), {
       status: 200,
@@ -8804,7 +8884,10 @@ html[data-theme="light"] .ai-showcase .bg-fade {
 }
 .foot-legal a,
 .foot-legal-btn {
-  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--card-fg);
   text-decoration: none;
   font-weight: 600;
   background: none;
@@ -8816,7 +8899,7 @@ html[data-theme="light"] .ai-showcase .bg-fade {
 }
 .foot-legal a:hover,
 .foot-legal-btn:hover {
-  color: var(--fg);
+  text-decoration: underline;
 }
 
 @media (max-width: 860px) {
@@ -9204,6 +9287,7 @@ import { ThemeScript } from "@/components/ThemeScript";
 import { Toaster } from "@/components/primitives/Toaster";
 import { ConsentProvider } from "@/components/privacy/ConsentProvider";
 import { ConsentBanner } from "@/components/privacy/ConsentBanner";
+import { CookiePreferences } from "@/components/privacy/CookiePreferences";
 import { SITE } from "@/lib/constants";
 import { SITE_URL } from "@/lib/site-url";
 import "./globals.css";
@@ -9367,6 +9451,7 @@ export default function RootLayout({ children }: RootLayoutProps): React.ReactEl
         <Loader />
         <ConsentProvider>
           {children}
+          <CookiePreferences />
           <ConsentBanner />
         </ConsentProvider>
         <Toaster />
@@ -9389,7 +9474,7 @@ export const metadata: Metadata = {
 };
 export default function CookiePage(): React.ReactElement {
   return (
-    <LegalLayout title="Cookie Policy" version={COOKIE_POLICY_VERSION} updatedAt="27 December 2026">
+    <LegalLayout title="Cookie Policy" version={COOKIE_POLICY_VERSION} updatedAt="28 December 2026">
       <h2>About this list</h2>
       <p>
         Every cookie and browser-storage key this site sets is listed below. The list is rendered
@@ -9441,9 +9526,10 @@ export default function CookiePage(): React.ReactElement {
 
       <h2>Changing your mind</h2>
       <p>
-        Click <strong>&ldquo;Cookie preferences&rdquo;</strong> in the footer at any time to reopen
-        the consent banner. Withdrawing consent does not retroactively erase data we already had
-        your permission to process. See the <a href="/legal/privacy">Privacy Policy</a> for that.
+        Click <strong>&ldquo;Cookie preferences&rdquo;</strong> at the bottom of any page to reopen
+        the consent banner at any time. Withdrawing consent does not retroactively erase data we
+        already had your permission to process. See the <a href="/legal/privacy">Privacy Policy</a>{" "}
+        for that.
       </p>
     </LegalLayout>
   );
@@ -9455,14 +9541,18 @@ export default function CookiePage(): React.ReactElement {
 ```tsx
 import type { Metadata } from "next";
 import { LegalLayout } from "@/components/legal/LegalLayout";
-import { DATA_CONTROLLER, DATA_RETENTION_DAYS, PRIVACY_POLICY_VERSION } from "@/lib/privacy/policy";
+import { DATA_CONTROLLER, PRIVACY_POLICY_VERSION } from "@/lib/privacy/policy";
+const SINCE = "27 December 2026";
+const ASKED = "27 December 2026";
+const ENTERED = "27 December 2026";
+const UPDATED = "28 December 2026";
 export const metadata: Metadata = {
   title: "Privacy Policy",
   description: "How Mzwakhe Mokhatla handles personal data on this site.",
 };
 export default function PrivacyPage(): React.ReactElement {
   return (
-    <LegalLayout title="Privacy Policy" version={PRIVACY_POLICY_VERSION} updatedAt="23 June 2026">
+    <LegalLayout title="Privacy Policy" version={PRIVACY_POLICY_VERSION} updatedAt={UPDATED}>
       <h2>Who I am</h2>
       <p>
         This site is operated personally by <strong>{DATA_CONTROLLER.name}</strong>, based in{" "}
@@ -9477,20 +9567,55 @@ export default function PrivacyPage(): React.ReactElement {
       </p>
       <ul>
         <li>
-          <strong>Account details</strong>, your full name, work email, company, role you&apos;re
-          hiring for, and a company website / LinkedIn URL. You give this when you request access.
+          <strong>Account details</strong>: when you enter the emailed code at guest, executive or
+          recruiter entry, the site makes an account with your email address, if you have none yet,
+          also if you go no further. It holds your name and email; recruiter sign-up adds your
+          company, the role you&apos;re hiring for and a company website / LinkedIn URL.
+        </li>
+        <li>
+          <strong>Access requests</strong>: when you ask for access through guest or executive
+          entry, I keep your name, your email, what you asked for, your message, when you sent it,
+          and what I decided and when. I use these to answer you. From {ASKED}, no network address
+          or browser details are saved with a request. Requests sent on or before {ASKED} may still
+          hold them; these have not yet been removed. A request stays until you ask me to delete it,
+          or until you delete your account with &ldquo;Delete my account&rdquo;, if the request was
+          sent with that account&apos;s email. Each request is also emailed to me, and that copy
+          stays until I delete it; ask me and I will delete both.
+        </li>
+        <li>
+          <strong>Contact messages</strong>: when you use the contact form, your name, your email,
+          what it is about and your message are emailed to me. The site does not save them in its
+          database. I keep the email until I delete it; ask me and I will. Sending one counts
+          attempts by network address for a short time, to stop abuse.
         </li>
         <li>
           <strong>Authentication data</strong>, a one-time code emailed to your inbox, plus a
           session token after verification so you stay signed in.
         </li>
         <li>
-          <strong>Technical metadata</strong>, IP address and user-agent of the device that signed
-          in, captured for fraud prevention and audit logs.
+          <strong>Sign-ins</strong>: each time you enter a code, at any entry, I keep when that
+          sign-in started and when it runs out, so that you stay signed in. From {ENTERED}, no
+          network address or browser details are kept with a new sign-in. Sign-ins made on or before{" "}
+          {ENTERED} may still hold them; these have not yet been removed. Guest and executive entry
+          make an account too: to delete it with its sign-ins, open <code>/recruiter</code>, sign in
+          with the same email and use &ldquo;Delete my account&rdquo;.
         </li>
         <li>
-          <strong>Consent records</strong>, your cookie choices and policy acceptance, so I can
-          prove consent was given (GDPR Article 7).
+          <p>
+            <strong>Consent records</strong>: when you answer the cookie banner, or accept the Terms
+            and this policy, I keep what you chose or accepted, what kind of answer it was, the
+            policy version, the time, your account if you were signed in and, for an acceptance made
+            through guest or executive entry, which of those two you used. From {SINCE}, a new
+            record holds no network address and no browser details. I keep these as a record of
+            consent (GDPR Article 7). A record made while you are signed out does not say who made
+            it. Saving a banner answer also counts attempts by network address for a short time, to
+            stop abuse; that count is not part of the record.
+          </p>
+          <p>
+            Records saved on or before {SINCE} may still hold your network address, your browser
+            details and, if you were signed out, a code made from the two. These have not yet been
+            removed.
+          </p>
         </li>
       </ul>
       <p>
@@ -9501,12 +9626,14 @@ export default function PrivacyPage(): React.ReactElement {
       <h2>Lawful basis</h2>
       <ul>
         <li>
-          <strong>Contract / pre-contract</strong> (GDPR Art. 6(1)(b)), you provide your details to
-          take a step toward a hiring conversation.
+          <strong>Contract / pre-contract</strong> (GDPR Art. 6(1)(b)), you give your details, at
+          sign-up or in an access request, to take a step toward a hiring conversation or to get the
+          access you ask for.
         </li>
         <li>
-          <strong>Legitimate interest</strong> (Art. 6(1)(f)), fraud prevention and audit logs of
-          who accessed the CV.
+          <strong>Legitimate interest</strong> (Art. 6(1)(f)), stopping abuse of the site, answering
+          the messages you send me, and anonymous cookieless performance monitoring (Vercel Speed
+          Insights).
         </li>
         <li>
           <strong>Consent</strong> (Art. 6(1)(a)), non-essential cookies and any future analytics.
@@ -9516,8 +9643,8 @@ export default function PrivacyPage(): React.ReactElement {
       <h2>Who processes the data with me</h2>
       <ul>
         <li>
-          <strong>Neon</strong> (Postgres database, EU-West-2), stores user records and consent
-          logs.
+          <strong>Neon</strong> (Postgres database), stores user records, access requests and
+          consent logs.
         </li>
         <li>
           <strong>Resend</strong>, delivers the one-time verification code to your inbox.
@@ -9533,29 +9660,43 @@ export default function PrivacyPage(): React.ReactElement {
 
       <h2>Retention</h2>
       <p>
-        Recruiter accounts are kept for {DATA_RETENTION_DAYS} days from your last sign-in and are
-        then either deleted or anonymised, unless you ask me to delete them sooner. Audit logs
-        (sign-ins, consent events) are kept for 24 months for security and legal reasons, then
-        deleted.
+        An account is kept until you delete it or ask me to delete it. Its sign-ins and the consent
+        records linked to it go with it. When you delete it with &ldquo;Delete my account&rdquo;, so
+        do the access requests sent with its email. Consent records that are not linked to an
+        account are kept with no end date. None of these is deleted by age. A sign-in that has run
+        out may be removed if its browser comes back with it.
       </p>
 
       <h2>Your rights</h2>
       <p>Under GDPR and similar laws (UK GDPR, POPIA, CCPA), you have the right to:</p>
       <ul>
         <li>
-          <strong>Access</strong>, export everything I hold about you as JSON via{" "}
-          <code>/recruiter</code> → &ldquo;Export my data&rdquo;.
+          <strong>Access</strong>, export your account data as JSON via <code>/recruiter</code> →
+          &ldquo;Export my data&rdquo;. The file includes the access requests sent with your
+          account&apos;s email. It does not hold everything: contact messages, a launch update
+          sign-up, the emails I received about your requests and requests sent under another address
+          are not in it. Email me and I will send you those. Cookie answers you gave while signed
+          out are not in the file either, because they are not linked to an account. For each
+          sign-in the file gives when it started and, where an older one still holds them, the
+          network address and browser details. It does not give when it was renewed or runs out.
         </li>
         <li>
           <strong>Rectification</strong>, update your name, company, role, and URL by going through
           sign-up again with the same email.
         </li>
         <li>
-          <strong>Erasure</strong>, delete your account and all associated profile data via{" "}
-          <code>/recruiter</code> → &ldquo;Delete my account&rdquo;.
+          <strong>Erasure</strong>, delete your account via <code>/recruiter</code> → &ldquo;Delete
+          my account&rdquo;. Your profile data and the access requests sent with your account&apos;s
+          email are deleted with it. Contact messages, a launch update sign-up, the emails I
+          received about your requests and requests sent under another address do not go with it:
+          email me and I will delete them. For a request sent under another address, you can also
+          sign in with that address and delete its account. Cookie answers you gave while signed out
+          are not deleted with your account either, because they are not linked to it.
         </li>
         <li>
-          <strong>Withdraw consent</strong>, reopen the cookie banner at any time from the footer.
+          <strong>Withdraw consent</strong>, reopen the cookie banner at any time with &ldquo;Cookie
+          preferences&rdquo; at the bottom of any page. If you change your answer to no,
+          Google&apos;s cookies are removed from this browser and counting stops in every open tab.
         </li>
         <li>
           <strong>Object / restrict</strong>, email me and I&apos;ll comply within 30 days (usually
@@ -9569,15 +9710,16 @@ export default function PrivacyPage(): React.ReactElement {
 
       <h2>International transfers</h2>
       <p>
-        Data is processed primarily in the EU (Neon EU-West-2, Resend EU region) and may transit
-        through Vercel&apos;s global edge network. Standard contractual clauses (or the equivalent
-        transfer mechanism) are in place with each processor.
+        My database is kept by Neon. The part of the site that saves data runs on Vercel in
+        Washington, D.C., United States, and traffic may pass through Vercel&apos;s network in other
+        places. Standard contractual clauses (or the equivalent transfer mechanism) are in place
+        with each processor.
       </p>
 
       <h2>Changes to this policy</h2>
       <p>
-        When this policy changes materially, the version string at the top of the page is bumped and
-        you will be asked to re-confirm consent on your next visit.
+        When this policy changes materially, the version at the top of the page changes. A new
+        version of this policy does not by itself bring back the cookie banner.
       </p>
     </LegalLayout>
   );
@@ -10001,6 +10143,7 @@ export default function RecruiterPage(): React.ReactElement {
 ```css
 :root {
   --candy: #b2d5e5;
+  --link: var(--candy);
   --font: var(--font-onest), "Onest", system-ui, sans-serif;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -10018,10 +10161,11 @@ html[data-theme="light"] {
   --field-line: rgba(2, 8, 12, 0.12);
   --field-focus: #06181f;
   --accent: var(--candy);
+  --link: #2a6f93;
   --btn: #07090a;
   --btn-fg: #eef5f8;
   --ok: #1f8a5b;
-  --warn: #b5742a;
+  --warn: #96601f;
   --glass: rgba(255, 255, 255, 0.6);
   --glass-line: rgba(255, 255, 255, 0.8);
   --shadow: 0 40px 90px -50px rgba(20, 50, 65, 0.5);
@@ -10135,6 +10279,25 @@ input {
 }
 .backlink:hover {
   transform: translateY(-1px);
+}
+.backlink svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+@media (width < 375px) {
+  .backlink {
+    justify-content: center;
+    width: 44px;
+    padding: 0;
+  }
+  .backlink-words {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 
 .stage {
@@ -10378,6 +10541,22 @@ html[data-theme="light"] .alt a {
 html[data-theme="light"] .note .b {
   color: #2a6f93;
 }
+.resend {
+  position: relative;
+  color: var(--link);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.resend::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 44px;
+  transform: translateY(-50%);
+}
 .note code {
   font-weight: 700;
   color: var(--fg);
@@ -10502,7 +10681,7 @@ html[data-theme="light"] .note .b {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  align-self: start;
+  justify-self: start;
   margin-top: 8px;
   font-size: 11.5px;
   font-weight: 600;
@@ -10512,6 +10691,19 @@ html[data-theme="light"] .note .b {
   background: color-mix(in oklab, var(--ok) 14%, transparent);
   padding: 6px 12px;
   border-radius: 30px;
+}
+html[data-theme="light"] .who .badge {
+  color: #186a46;
+}
+.who .badge svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+@media (width < 360px) {
+  .who .badge {
+    padding: 6px 10px;
+  }
 }
 .dl {
   display: flex;
@@ -10538,13 +10730,18 @@ html[data-theme="light"] .note .b {
 .signout {
   background: none;
   border: none;
-  color: var(--muted);
-  font-size: 13px;
+  color: var(--link);
+  font-size: 14px;
+  font-weight: 600;
+  min-height: 44px;
   cursor: pointer;
   margin-top: 18px;
   font-family: inherit;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+.alt .signout {
+  margin-top: 0;
 }
 
 .howto {
@@ -10607,7 +10804,7 @@ html[data-theme="light"] .note .b {
   flex-shrink: 0;
 }
 .consent-check a {
-  color: var(--candy);
+  color: var(--link);
   font-weight: 600;
   text-decoration: underline;
 }
@@ -10621,6 +10818,12 @@ html[data-theme="light"] .note .b {
   margin-top: 18px;
   border-top: 1px solid var(--border, rgba(10, 10, 10, 0.08));
   padding-top: 16px;
+}
+html[data-theme="light"] .privacy-tools {
+  --muted: #5d6b72;
+}
+html[data-theme="dark"] .privacy-tools {
+  --muted: #8496a0;
 }
 .privacy-tools summary {
   font-size: 13px;

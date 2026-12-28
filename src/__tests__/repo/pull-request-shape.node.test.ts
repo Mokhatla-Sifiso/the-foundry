@@ -1,5 +1,13 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -21,6 +29,8 @@ const ENV: NodeJS.ProcessEnv = {
 let made = 0;
 
 jest.setTimeout(30_000);
+
+afterAll(() => rmSync(ROOM, { recursive: true, force: true, maxRetries: 3 }));
 
 const lines = (count: number, word: string): string =>
   Array.from({ length: count }, (_, i) => `${word} ${i}\n`).join("");

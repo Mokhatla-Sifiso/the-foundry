@@ -53,6 +53,7 @@ function getLimiter(kind: Kind): Ratelimit | null {
     limiter: Ratelimit.slidingWindow(limit, window),
     prefix: `rl:${kind}`,
     analytics: false,
+    ephemeralCache: false,
   });
   limiters.set(kind, limiter);
   return limiter;

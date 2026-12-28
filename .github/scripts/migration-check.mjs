@@ -141,6 +141,8 @@ function rowsLost(data, now) {
 
 function find() {
   const entries = existsSync(MIGRATIONS) ? readdirSync(MIGRATIONS, { withFileTypes: true }) : [];
+  const link = entries.find((entry) => entry.isSymbolicLink());
+  if (link) throw new Refused(`${link.name}: a symbolic link; put the folder itself in its place`);
   const names = entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
   names.sort();
   if (names[0] !== BASELINE || !existsSync(path.join(MIGRATIONS, BASELINE, "BASELINE.md"))) {

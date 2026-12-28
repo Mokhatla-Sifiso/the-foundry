@@ -1,6 +1,14 @@
+.ug-stage:has(> .ug-page) {
+  display: grid;
+  height: auto;
+  min-height: max(360px, 100svh - var(--ug-consent-inset, 0px));
+  margin-bottom: var(--ug-consent-inset, 0px);
+}
+.ug-stage:has(> .ug-page) > .ug-bar {
+  z-index: 3;
+}
 .ug-page {
-  position: absolute;
-  inset: 0;
+  position: relative;
   z-index: 2;
   display: grid;
   place-items: center;
@@ -50,6 +58,9 @@
 }
 
 @media (max-width: 719.98px) {
+  .ug-stage:has(> .ug-page) {
+    min-height: 100svh;
+  }
   .ug-page__card h1 {
     font-size: 32px;
     line-height: 38px;

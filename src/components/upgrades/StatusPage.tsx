@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { Arrow, Bell, Close, IconAlert, IconCheck, IconMail } from "@/components/primitives/icons";
 import { useConsentInset } from "@/hooks/useConsentInset";
 import { PAGE_PRESETS } from "@/lib/tape/geometry";
@@ -58,6 +58,12 @@ export function StatusPage({ view }: { view: StatusView }): React.ReactElement {
   const stage = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLElement>(null);
   useConsentInset(stage);
+  useEffect(() => {
+    const { pathname, search } = window.location;
+    if (!new URLSearchParams(search).has("token")) return;
+    const timer = setTimeout(() => window.history.replaceState(null, "", pathname), 0);
+    return () => clearTimeout(timer);
+  }, []);
   const Mark = ICONS[view.icon];
 
   return (

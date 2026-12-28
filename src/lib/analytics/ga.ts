@@ -1,4 +1,8 @@
+import { isGranted, parseConsent, savedAnswer } from "@/lib/privacy/consent";
+
 export const GA_MEASUREMENT_ID: string = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID ?? "";
+const TITLE_CHECK_MS = 50;
+const TITLE_WAIT_MS = 1000;
 
 declare global {
   interface Window {
@@ -15,18 +19,45 @@ export function isGaConfigured(): boolean {
   return isValidGaId(GA_MEASUREMENT_ID);
 }
 
-export function gaPageView(path: string): void {
-  if (typeof window === "undefined" || typeof window.gtag !== "function") return;
-  window.gtag("event", "page_view", {
-    page_path: path,
-    page_location: window.location.href,
-    page_title: document.title,
+const STOP = `ga-disable-${GA_MEASUREMENT_ID}`;
+
+export function analyticsAllowed(answer: string | null): boolean {
+  return isGranted(parseConsent(answer), "analytics");
+}
+
+export function beginGa(): void {
+  if (typeof window === "undefined" || STOP in window) return;
+  const answer = savedAnswer();
+  Object.defineProperty(window, STOP, {
+    configurable: true,
+    get: () => savedAnswer() !== answer || !analyticsAllowed(answer),
   });
 }
 
-export function setGaDisabled(disabled: boolean, id: string = GA_MEASUREMENT_ID): void {
-  if (typeof window === "undefined" || !id) return;
-  (window as unknown as Record<string, boolean>)[`ga-disable-${id}`] = disabled;
+function gaStopped(): boolean {
+  return (window as unknown as Record<string, unknown>)[STOP] === true;
+}
+
+export function gaPage(path: string, pathBefore: string): void {
+  if (typeof window === "undefined" || typeof window.gtag !== "function" || gaStopped()) return;
+  const { origin } = window.location;
+  window.gtag("set", { page_location: origin + path, page_referrer: origin + pathBefore });
+}
+
+export function gaPageView(path: string): (() => void) | undefined {
+  if (typeof window === "undefined" || typeof window.gtag !== "function" || gaStopped())
+    return undefined;
+  const page = { page_path: path, page_location: window.location.origin + path };
+  const titleBefore = document.title;
+  let waited = 0;
+  const timer = setInterval(() => {
+    waited += TITLE_CHECK_MS;
+    if (document.title === titleBefore && waited < TITLE_WAIT_MS) return;
+    clearInterval(timer);
+    if (gaStopped()) return;
+    window.gtag?.("event", "page_view", { ...page, page_title: document.title });
+  }, TITLE_CHECK_MS);
+  return () => clearInterval(timer);
 }
 
 export function clearGaCookies(): void {
@@ -35,12 +66,10 @@ export function clearGaCookies(): void {
     .split("; ")
     .map((entry) => entry.split("=")[0])
     .filter((name) => name === "_ga" || name === "_gid" || name.startsWith("_ga_"));
-  const host = typeof location !== "undefined" ? location.hostname : "";
+  const labels = location.hostname.split(".");
+  const hosts = labels.map((_, at) => labels.slice(at).join("."));
   for (const name of names) {
     document.cookie = `${name}=; Max-Age=0; Path=/`;
-    if (host) {
-      document.cookie = `${name}=; Max-Age=0; Path=/; Domain=${host}`;
-      document.cookie = `${name}=; Max-Age=0; Path=/; Domain=.${host}`;
-    }
+    for (const host of hosts) document.cookie = `${name}=; Max-Age=0; Path=/; Domain=${host}`;
   }
 }
