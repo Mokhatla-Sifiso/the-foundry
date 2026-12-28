@@ -4161,6 +4161,10 @@ body:has(.foot) .cookie-preferences {
   display: none;
 }
 
+body:has(.next-error-h1) .cookie-preferences {
+  color: inherit;
+}
+
 .consent {
   position: fixed;
   bottom: 16px;
@@ -8874,7 +8878,10 @@ html[data-theme="light"] .ai-showcase .bg-fade {
 }
 .foot-legal a,
 .foot-legal-btn {
-  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--card-fg);
   text-decoration: none;
   font-weight: 600;
   background: none;
@@ -8886,7 +8893,7 @@ html[data-theme="light"] .ai-showcase .bg-fade {
 }
 .foot-legal a:hover,
 .foot-legal-btn:hover {
-  color: var(--fg);
+  text-decoration: underline;
 }
 
 @media (max-width: 860px) {
