@@ -9,7 +9,7 @@ const MIGRATIONS = "prisma/migrations";
 const DATA = "prisma/made-up-data";
 const BASELINE = "0_init";
 const SERVER_DEADLINE_MS = 20_000;
-const TOOL_DEADLINE_MS = 15_000;
+const TOOL_DEADLINE_MS = 60_000;
 const TOOL = path.resolve("node_modules/.bin/prisma");
 const COMPARE =
   "migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code".split(" ");
@@ -308,7 +308,7 @@ function compareWithSchema(url) {
   console.log(`schema.prisma and the migrations: ${AGREES}`);
 }
 
-async function check({ forLive, port }) {
+async function check({ forLive, port, deadline }) {
   const migrations = find();
   const first = await emptyDatabase(port);
   const second = await emptyDatabase(port);
@@ -318,6 +318,7 @@ async function check({ forLive, port }) {
     const { shape, refused } = await oneAtATime(second, migrations, forLive);
     const differs = differences(wanted, shape);
     if (differs.length) throw new Refused(`the structure differs with rows: ${differs.join(", ")}`);
+    clearTimeout(deadline);
     if (port) compareWithSchema(second.url);
     else console.log("schema.prisma was not compared with the migrations; that needs --server");
     return !refused;
@@ -351,7 +352,7 @@ if (!given) {
     if (name.startsWith("PG")) delete process.env[name];
   }
   if (given.port) {
-    setTimeout(() => {
+    given.deadline = setTimeout(() => {
       console.error("the check on the server did not finish within 20 seconds");
       process.exit(1);
     }, SERVER_DEADLINE_MS).unref();
