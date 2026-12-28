@@ -155,6 +155,8 @@ const HELD: [string, Change, RegExp][] = [
     { up: ADD, down: DROP, rows: `INSERT INTO "thing" SELECT '2', NULL;` },
     /only INSERT INTO/,
   ],
+  ["a carriage return in a down file", { up: ADD, down: `${DROP}\r` }, ENDS],
+  ["a carriage return in made-up rows", { up: ADD, down: DROP, rows: `${ROW}\r` }, PLAIN_ROWS],
   ["a dollar sign in quotes", { up: column("TEXT DEFAULT '$'"), down: DROP }, UNREAD],
   ["a backslash", { up: column("TEXT DEFAULT E'\\n'"), down: DROP }, UNREAD],
   ["a block comment", { up: `/* note */ ${ADD}`, down: DROP }, UNREAD],
@@ -237,6 +239,9 @@ const REFUSED: [string, Change[], RegExp][] = [
   ],
   ["no BEGIN", [{ up: ADD, raw: ADD, down: DROP }], /in the three lines/],
   ["a second COMMIT", [{ up: `COMMIT; ${ADD}`, down: DROP }], /in the three lines/],
+  ["a second COMMIT in a down file", [{ up: ADD, down: `COMMIT; ${DROP}` }], /in the three lines/],
+  ["no COMMIT", [{ up: ADD, raw: wrap(ADD).slice(0, -8), down: DROP }], /in the three lines/],
+  ["another wait", [{ up: `SET lock_timeout = 0; ${ADD}`, down: DROP }], /in the three lines/],
   ["a dropped column", [{ up: LOSE, down: BACK }], /gone: column thing\.note/],
   [
     "a renamed column",
