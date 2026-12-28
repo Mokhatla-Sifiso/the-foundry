@@ -171,6 +171,7 @@ the-foundry/
    │  ├─ site-url.ts constants.ts colors.ts db.ts api.ts recruiter.ts lenis-bus.ts
    │  ├─ auth/{server,client,admin,email,profile,validation}.ts
    │  └─ privacy/{policy,cookies,consent,log}.ts
+   ├─ test-support/style-sheets.ts  reads the style sheets for the tests: colours, contrast, sizes
    └─ __tests__/…                  22 suites / 102 tests mirroring src structure
 ```
 
