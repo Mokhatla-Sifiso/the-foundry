@@ -2430,7 +2430,10 @@ html[data-theme="dark"] .collab-error {
 }
 .foot-legal a,
 .foot-legal-btn {
-  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--card-fg);
   text-decoration: none;
   font-weight: 600;
   background: none;
@@ -2442,7 +2445,7 @@ html[data-theme="dark"] .collab-error {
 }
 .foot-legal a:hover,
 .foot-legal-btn:hover {
-  color: var(--fg);
+  text-decoration: underline;
 }
 
 @media (max-width: 860px) {

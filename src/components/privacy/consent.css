@@ -24,6 +24,10 @@ body:has(.foot) .cookie-preferences {
   display: none;
 }
 
+body:has(.next-error-h1) .cookie-preferences {
+  color: inherit;
+}
+
 .consent {
   position: fixed;
   bottom: 16px;
