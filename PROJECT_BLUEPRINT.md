@@ -118,6 +118,7 @@ Root:
 the-foundry/
 ├─ .github/workflows/ci.yml        GitHub Actions: type-check · lint · format · test · build
 ├─ .github/workflows/secret-scan.yml  called by ci.yml: reads the commits of a change for secrets
+├─ .github/workflows/smoke.yml     runs smoke.mjs when the host reports a live deployment
 ├─ .github/scripts/smoke.mjs       reads the live site and fails if it is not as expected
 ├─ .github/dependabot.yml          Dependabot: proposes package updates once a week
 ├─ .env.example                    env template (values placeholder)
@@ -599,7 +600,7 @@ Enterprise-grade consent + data-subject rights, tuned for GDPR / CCPA / POPIA.
 
 - **TypeScript strict**, no `any` (narrow `unknown`), **named exports** (no default exports except Next's required page/layout/route defaults), explicit return types on public functions, `Readonly<>`/`as const` for data.
 - **Prettier** (printWidth 100, double quotes, trailing commas, semicolons) is the canonical formatter (`npm run format`).
-- **No comments, anywhere**: every tracked file is comment-free, tool directives included (JSX, JSDoc, line and block comments, CSS, YAML, SQL, Prisma and Markdown HTML comments), with one exception: the version label beside each action fixed to a commit in the two files under `.github/workflows`. `src/__tests__/repo/no-comments.node.test.ts` fails CI if one appears; in YAML it matches whole-line comments, so it does not see these labels. The knowledge lives in commit messages, PR descriptions and this blueprint instead.
+- **No comments, anywhere**: every tracked file is comment-free, tool directives included (JSX, JSDoc, line and block comments, CSS, YAML, SQL, Prisma and Markdown HTML comments), with one exception: the version label beside each action fixed to a commit in the three files under `.github/workflows`. `src/__tests__/repo/no-comments.node.test.ts` fails CI if one appears; in YAML it matches whole-line comments, so it does not see these labels. The knowledge lives in commit messages, PR descriptions and this blueprint instead.
 - **Content/data** is centralised in `lib/constants.ts` (site copy) and the various `lib/**` modules; components stay presentational.
 
 ---
@@ -625,6 +626,7 @@ Two hooks in `.githooks` repeat part of this on the machine once `core.hooksPath
 - **DB provisioning**: `npx prisma migrate deploy`, then `npx prisma db seed` (seeds the founding admin).
 - **Custom domain (v1 launch)**, from `README.md`: buy + add the domain in Vercel → Domains; add the DNS records; set `NEXT_PUBLIC_SITE_URL` (+ matching `BETTER_AUTH_URL`) in Vercel env; update `RESEND_FROM` to a verified-domain sender; redeploy; verify `/sitemap.xml` and `/robots.txt` reference the new domain.
 - **Smoke test** (`.github/scripts/smoke.mjs`): reads the live site and fails if it is not as expected. It takes the commit that should be live from `EXPECTED_COMMIT` and sends only `GET`, with no cookie and ten seconds for each answer. `/api/version` must name that commit; while it names another one the script asks again after 30 seconds, three times at most. `/`, `/privacy` (no such page, so the gate answers) and `/legal/privacy` must answer 200, the first two with the gate's form and the third without it, each with a content policy, the nine headers of `next.config.ts` and one early request for the font `onest-latin`. When the gate is taken down, or one of these changes, the script changes in the same pull request. `--address http://127.0.0.1:<port>` points it at a local server; it refuses every other address.
+- **When it runs**: `.github/workflows/smoke.yml` starts it when the host's own account (`35613825`) posts the status `Vercel` as `success` for the newest commit on `main`, or by hand on `main`. A preview, another status, another account or an older commit gives a skipped run. The job only reads the repository, holds no secret, installs no package and is stopped after 5 minutes. When `main` moves on before the host reports, only the newer commit is read.
 
 ---
 
@@ -663,7 +665,7 @@ Useful: `npm run typecheck`, `npm run test`, `npm run test:coverage`, `npm run l
 6. Recreate `src/app/globals.css`, `src/app/recruiter/recruiter.css`, `src/components/legal/legal.css`, `src/components/privacy/consent.css` verbatim (Appendix).
 7. Supply binaries: `public/img/Potrait.png`, `public/cv/*.pdf`, `src/app/favicon.ico`; copy `src/app/fonts/*.woff2` and `src/app/fonts/OFL.txt` as they are.
 8. Add `__mocks__/*`, `jest.config.ts`, `jest.setup.ts`, `src/__tests__/**`; `npm test` → 102 pass.
-9. Add `.nvmrc`, `.github/workflows/ci.yml`, `.github/workflows/secret-scan.yml` and `README.md`.
+9. Add `.nvmrc`, `.github/workflows/ci.yml`, `.github/workflows/secret-scan.yml`, `.github/workflows/smoke.yml` with `.github/scripts/smoke.mjs`, and `README.md`.
 10. Set env, `npm run dev`, verify; deploy to Vercel per Section 24.
 
 ---
@@ -1369,6 +1371,46 @@ jobs:
           esac
 ```
 
+### `.github/workflows/smoke.yml`
+
+```yaml
+name: Smoke test
+
+on:
+  status:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Read the live site
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.context == 'Vercel' && github.event.state == 'success' &&
+      github.event.sender.id == 35613825 && github.event.sha == github.sha))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+
+      - name: Read the live site
+        env:
+          EXPECTED_COMMIT: ${{ github.sha }}
+        run: node .github/scripts/smoke.mjs
+```
+
 ### `README.md`
 
 ````markdown
@@ -1459,8 +1501,16 @@ enforces the pull request and its checks, not the security approval.
    pipeline's run on `main`.
 5. The pipeline runs again on `main`. After the deployment the DevOps engineer reads the live site
    by hand, with `GET` requests only and nothing submitted, and checks at `/api/version` that the
-   live site runs the merged commit. The next change is merged after the run on `main` has passed
-   and the live site has been read.
+   live site runs the merged commit.
+6. When Vercel reports the deployment as live, `.github/workflows/smoke.yml` reads the live site by
+   itself, with `GET` requests only and no secret. It fails when the live site does not run the
+   newest commit on `main`, or when a page, the gate, a security header or the font is not as
+   expected. A failed run is red under Actions, "Smoke test"; it changes nothing and rolls nothing
+   back. A run marked as skipped has read nothing. Somebody who can write to the repository can
+   also start it there by hand, and switch it off with "Disable workflow".
+
+The next change is merged after the run on `main` and the smoke test have passed and the live site
+has been read.
 
 Before an update of `next`, `react` or `react-dom` is merged, the site is also walked in a browser
 on a local build, and its scroll positions are compared with the version before: links home, Back,
