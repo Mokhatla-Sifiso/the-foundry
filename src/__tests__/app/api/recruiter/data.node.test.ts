@@ -1,13 +1,18 @@
 import { GET } from "@/app/api/recruiter/data/route";
-import { getSessionContext } from "@/lib/auth/admin";
+import { auth } from "@/lib/auth/server";
 import { db } from "@/lib/db";
 
 type Row = Record<string, unknown>;
 type Asked = { where?: Row; select?: Row; omit?: Row; orderBy?: Row };
 
-jest.mock("@/lib/auth/admin", () => ({ getSessionContext: jest.fn() }));
+jest.mock("next/headers", () => ({ headers: async () => new Headers() }));
+jest.mock("@/lib/auth/server", () => ({ auth: { api: { getSession: jest.fn() } } }));
 jest.mock("@/lib/db", () => ({
-  db: { user: { findUnique: jest.fn() }, accessRequest: { findMany: jest.fn() } },
+  db: {
+    user: { findUnique: jest.fn() },
+    accessRequest: { findMany: jest.fn() },
+    adminWhitelist: { findUnique: async () => null },
+  },
 }));
 
 const EMAIL = "ada@firm.invalid";
@@ -50,7 +55,7 @@ const table = async (asked: Asked = {}): Promise<Row[]> =>
     )
     .map((row) => pick(row, asked));
 const SENT = [ROWS[2], ROWS[1]].map((row) => pick(row, { omit: { reviewToken: true } }));
-const who = jest.mocked(getSessionContext);
+const who = auth.api.getSession as unknown as jest.Mock;
 const read = db.user.findUnique as unknown as jest.Mock;
 const requests = db.accessRequest.findMany as unknown as jest.Mock;
 const file = async (): Promise<Row> => JSON.parse(await (await GET()).text());
@@ -58,7 +63,7 @@ const file = async (): Promise<Row> => JSON.parse(await (await GET()).text());
 describe("GET /api/recruiter/data", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    who.mockResolvedValue({ userId: "u1", email: EMAIL, name: "Ada Made-Up", isAdmin: false });
+    who.mockResolvedValue({ user: { id: "u1", email: EMAIL, name: "Ada Made-Up" } });
     read.mockImplementation(person);
     requests.mockImplementation(table);
   });
@@ -88,8 +93,13 @@ describe("GET /api/recruiter/data", () => {
       expect(text).not.toContain(absent);
   });
 
-  it("reads nothing for a visitor who is not signed in", async () => {
-    who.mockResolvedValue(null);
+  it.each([
+    ["a visitor who is not signed in", null],
+    ["a session without an id", { user: { email: EMAIL } }],
+    ["a session without an email", { user: { id: "u1" } }],
+    ["a session with an empty email", { user: { id: "u1", email: "" } }],
+  ])("reads nothing for %s", async (_who, session) => {
+    who.mockResolvedValue(session);
     const response = await GET();
     expect([response.status, await response.json()]).toEqual([
       401,
