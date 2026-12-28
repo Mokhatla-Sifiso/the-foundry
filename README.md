@@ -60,20 +60,18 @@ GitHub's own secret scanning and push protection are also switched on for this r
 
 ## Checks on the machine
 
-Two Git hooks in `.githooks` run on the machine, before code leaves it. They are off until they are
-switched on in a copy, with one command:
-
-```bash
-git config core.hooksPath .githooks
-```
+Husky runs three Git hooks in `.husky` on the machine, before code leaves it. `npm install` or
+`npm ci` switches them on: the `prepare` step points Git's `core.hooksPath` at `.husky/_`. A separate
+work tree has no hooks until the packages are installed in it too.
 
 The hooks run from the branch that is checked out, whatever that branch holds. Do not check out a
 branch from outside this repository in a copy where they are switched on. Read it on GitHub first. A
 push also runs the code of each pushed commit, so do not push a branch from outside that you have
 not read.
 
-- **On a commit:** the first line of the message follows the rule for the title of a pull request.
-  A merge keeps the message Git writes.
+- **Before a commit:** lint-staged lints and formats the staged files.
+- **On the message:** commitlint reads the rule in `commitlint.config.mjs`, the same rule as for the
+  title of a pull request. A merge keeps the message Git writes.
 - **On a push:** the same rule is read for every commit that no remote holds yet, merges aside.
   Then `npm run typecheck` and `npm run test` run on each pushed commit, in a clean checkout in the
   system's temporary folder, without the variables that `.env.example` names. Uncommitted work and
@@ -81,8 +79,8 @@ not read.
   or a pushed commit itself holds a settings file.
 
 The checkout uses the packages and the Prisma client installed in this folder. If they do not match
-the commit, the hook says so and goes on, and the pipeline may answer differently. Both hooks can be
-passed by with Git's `--no-verify`. The pipeline runs its checks either way.
+the commit, the hook says so and goes on, and the pipeline may answer differently. The hooks can be
+passed by with Git's `--no-verify` or with `HUSKY=0`. The pipeline runs its checks either way.
 
 ## How a change reaches the live site
 
