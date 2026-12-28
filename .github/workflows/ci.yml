@@ -54,6 +54,12 @@ jobs:
     permissions:
       contents: read
 
+  static-analysis:
+    name: Static analysis
+    uses: ./.github/workflows/static-analysis.yml
+    permissions:
+      contents: read
+
   pull-request-shape:
     name: Pull request shape
     if: github.event_name == 'pull_request'

@@ -118,6 +118,7 @@ Root:
 the-foundry/
 ├─ .github/workflows/ci.yml        GitHub Actions: type-check · lint · format · test · build
 ├─ .github/workflows/secret-scan.yml  called by ci.yml: reads the commits of a change for secrets
+├─ .github/workflows/static-analysis.yml  called by ci.yml: reads the code for known faults
 ├─ .github/workflows/smoke.yml     runs smoke.mjs when the host reports a live deployment
 ├─ .github/workflows/release.yml   keeps the release pull request, with the version and change log
 ├─ .github/scripts/smoke.mjs       reads the live site and fails if it is not as expected
@@ -602,18 +603,20 @@ Enterprise-grade consent + data-subject rights, tuned for GDPR / CCPA / POPIA.
 
 - **TypeScript strict**, no `any` (narrow `unknown`), **named exports** (no default exports except Next's required page/layout/route defaults), explicit return types on public functions, `Readonly<>`/`as const` for data.
 - **Prettier** (printWidth 100, double quotes, trailing commas, semicolons) is the canonical formatter (`npm run format`).
-- **No comments, anywhere**: every tracked file is comment-free, tool directives included (JSX, JSDoc, line and block comments, CSS, YAML, SQL, Prisma and Markdown HTML comments), with one exception: the version label beside each action fixed to a commit in the four files under `.github/workflows`. `src/__tests__/repo/no-comments.node.test.ts` fails CI if one appears; in YAML it matches whole-line comments, so it does not see these labels. The knowledge lives in commit messages, PR descriptions and this blueprint instead.
+- **No comments, anywhere**: every tracked file is comment-free, tool directives included (JSX, JSDoc, line and block comments, CSS, YAML, SQL, Prisma and Markdown HTML comments), with one exception: the version label beside each action fixed to a commit in the five files under `.github/workflows`. `src/__tests__/repo/no-comments.node.test.ts` fails CI if one appears; in YAML it matches whole-line comments, so it does not see these labels. The knowledge lives in commit messages, PR descriptions and this blueprint instead.
 - **Content/data** is centralised in `lib/constants.ts` (site copy) and the various `lib/**` modules; components stay presentational.
 
 ---
 
 ## 23. CI/CD (`.github/workflows/ci.yml`)
 
-On every push to `main` and on every pull request, whatever its target, three jobs run, and on a pull request a fourth (below). The `ci` job (Ubuntu, the Node version in `.nvmrc`, npm cache, 10-min timeout) runs, in order: `npm ci` → `npx tsc --noEmit` → `npm run lint` → `npm run format:check` → `npm run test:coverage` (enforces the lib/hooks gates) → `npm run build`. The `secret-scan` job calls `.github/workflows/secret-scan.yml`. A newer run cancels an older one on the same pull request; a run on `main` is never cancelled by a newer one. Every action in both files is fixed to a full commit with a version label, each checkout step leaves no token behind, and both workflows have `permissions: contents: read`.
+On every push to `main` and on every pull request, whatever its target, four jobs run, and on a pull request a fifth (below). The `ci` job (Ubuntu, the Node version in `.nvmrc`, npm cache, 10-min timeout) runs, in order: `npm ci` → `npx tsc --noEmit` → `npm run lint` → `npm run format:check` → `npm run test:coverage` (enforces the lib/hooks gates) → `npm run build`. The `secret-scan` job calls `.github/workflows/secret-scan.yml` and the `static-analysis` job `.github/workflows/static-analysis.yml`. A newer run cancels an older one on the same pull request; a run on `main` is never cancelled by a newer one. Every action in the three files is fixed to a full commit with a version label, each checkout step leaves no token behind, and the three workflows have `permissions: contents: read`.
 
 The secret scan reads the text files of each change, in its commits and only those: a pull request from its base to its head, a push to `main` from the commit before it to the new one. It prints how many commits it reads and fails on none, on a finding, and on a scan that does not finish. It fetches gitleaks 8.30.1 on the runner and checks it against a fixed checksum before unpacking. It runs with the scanner's built-in rules only: a `.gitleaks.toml`, a `.gitleaksignore` or a `.gitattributes` anywhere in the repository, or the variables `GITLEAKS_CONFIG` and `GITLEAKS_CONFIG_TOML`, fail the job, because each could hide a line from the scan. Before it reads the change, each run proves on a throwaway repository that the scanner, with those rules, catches a made-up key in the form of a GitHub token: in the last commit, in an earlier commit taken out again, typed in while making a merge commit, and in that repository's whole history, while the same history without the key passes. The made-up key is joined from two halves while the job runs, so no file holds it whole. For a finding, the log names the rule, file, line and commit, and leaves out the value found in the file; a key placed in the name of a file would show. Not read for secrets: the paths the built-in list skips (among them `package-lock.json`, `node_modules`, pictures, fonts, PDF and office files), any other file git treats as binary, commit messages and the text of pull requests. The history of the project as a whole is not scanned by this job.
 
-On pull requests a `pull-request-shape` job also runs `.github/scripts/pull-request-shape.mjs`. It fails a title that is not `type(scope): what changed` with a conventional type (the scope and a `!` are optional), and a change of more than 400 added and removed lines. Only the `package-lock.json` in the top folder is left out of the count, and the log names it with its number of lines; one in any other folder is counted like every other file. A picture, font or other binary file counts nothing and is named in the log. It does not read the description, commit messages or branch name. The title reaches the script only through the `PR_TITLE` environment variable. Because `edited` is a trigger, any edit of a title or description starts all the jobs again and cancels the run in progress. A rule on `main` blocks a merge until the four jobs have passed on a branch that is up to date.
+The static analysis ("Static analysis / Read the code") reads the whole code on every run, without a condition or a path filter. It uses Semgrep 1.190.0, pulled by a fixed image digest, with the `security` rules of nine folders of `semgrep/semgrep-rules` at a fixed commit: `javascript/browser`, `express`, `jose`, `jsonwebtoken`, `lang` and `node-crypto`, `typescript/lang` and `react`, and `yaml/github-actions`. Only rules at error level run. The tool has no network while it reads, sees the code read-only, and nothing is uploaded. Each run first proves on two throwaway files that the rule `create-de-cipher-no-iv` finds a seeded fault and that the same file without it passes. The job fails on any finding, on any scan error, on no file read and on no rule loaded. A `.semgrepignore` file fails it, and `nosemgrep` marks in the code are not obeyed. It prints the number of files and rules, and for a finding the rule, file and line. No rule is taken out to make it pass: a finding is repaired in a change of its own. It does not follow data from one file to another.
+
+On pull requests a `pull-request-shape` job also runs `.github/scripts/pull-request-shape.mjs`. It fails a title that is not `type(scope): what changed` with a conventional type (the scope and a `!` are optional), and a change of more than 400 added and removed lines. Only the `package-lock.json` in the top folder is left out of the count, and the log names it with its number of lines; one in any other folder is counted like every other file. A picture, font or other binary file counts nothing and is named in the log. It does not read the description, commit messages or branch name. The title reaches the script only through the `PR_TITLE` environment variable. Because `edited` is a trigger, any edit of a title or description starts all the jobs again and cancels the run in progress. A rule on `main` blocks a merge until the jobs it names have passed on a branch that is up to date.
 
 A `production-audit` job ("Dependency audit") runs `.github/scripts/production-audit.mjs` on both events. In a temporary folder it cuts a copy of the lock file down to what `dependencies` brings, installing nothing, and fails if the list differs from `package-lock.json` or lacks a package it needs. It then audits a known vulnerable package, which the answer must rate critical, to show that the service answers, and then the list. A high or critical advisory fails it, and so does an audit it could not ask or read. There is no ignore list. It reads the advisories that `npm audit` knows of, so a passed audit does not mean that no weakness is known. Packages under `devDependencies`, used only to build or test the site, are not covered. A newly published advisory can fail it when nothing has changed.
 
@@ -668,7 +671,7 @@ Useful: `npm run typecheck`, `npm run test`, `npm run test:coverage`, `npm run l
 6. Recreate `src/app/globals.css`, `src/app/recruiter/recruiter.css`, `src/components/legal/legal.css`, `src/components/privacy/consent.css` verbatim (Appendix).
 7. Supply binaries: `public/img/Potrait.png`, `public/cv/*.pdf`, `src/app/favicon.ico`; copy `src/app/fonts/*.woff2` and `src/app/fonts/OFL.txt` as they are.
 8. Add `__mocks__/*`, `jest.config.ts`, `jest.setup.ts`, `src/__tests__/**`; `npm test` → 102 pass.
-9. Add `.nvmrc`, `.github/workflows/ci.yml`, `.github/workflows/secret-scan.yml`, `.github/workflows/smoke.yml` with `.github/scripts/smoke.mjs`, `.github/workflows/release.yml` with its two settings files, and `README.md`.
+9. Add `.nvmrc`, `.github/workflows/ci.yml`, `.github/workflows/secret-scan.yml`, `.github/workflows/static-analysis.yml`, `.github/workflows/smoke.yml` with `.github/scripts/smoke.mjs`, `.github/workflows/release.yml` with its two settings files, and `README.md`.
 10. Set env, `npm run dev`, verify; deploy to Vercel per Section 24.
 
 ---
@@ -1150,6 +1153,12 @@ jobs:
     permissions:
       contents: read
 
+  static-analysis:
+    name: Static analysis
+    uses: ./.github/workflows/static-analysis.yml
+    permissions:
+      contents: read
+
   pull-request-shape:
     name: Pull request shape
     if: github.event_name == 'pull_request'
@@ -1377,6 +1386,112 @@ jobs:
           esac
 ```
 
+### `.github/workflows/static-analysis.yml`
+
+```yaml
+name: Static analysis
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  read:
+    name: Read the code
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    env:
+      IMAGE: "semgrep/semgrep@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402"
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: code
+          persist-credentials: false
+
+      - name: Check out the rules at their fixed commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: semgrep/semgrep-rules
+          ref: 8e3789bcfc99d0a602e2a3537819476adeeca843
+          path: rules
+          persist-credentials: false
+
+      - name: Refuse any file that could hide code from the tool
+        run: |
+          found="$(find code -path code/.git -prune -o -name .semgrepignore -print)"
+          if [ -n "${found}" ]; then
+            echo "A .semgrepignore file is present. It could hide code from the tool."
+            exit 1
+          fi
+
+      - name: Pull the tool by its fixed digest
+        run: docker pull --quiet "${IMAGE}"
+
+      - name: Prove that a fault is found, then read the code
+        run: |
+          work="${RUNNER_TEMP}/static-analysis"
+          mkdir -p "${work}/with" "${work}/without"
+          first='const crypto = require("crypto");'
+          fault='module.exports = crypto.createDecipher("aes-192-cbc", "proof");'
+          sound='module.exports = crypto.randomBytes(16);'
+          printf '%s\n' "${first}" "${fault}" > "${work}/with/proof.js"
+          printf '%s\n' "${first}" "${sound}" > "${work}/without/proof.js"
+
+          rules=()
+          for folder in javascript/browser javascript/express javascript/jose \
+            javascript/jsonwebtoken javascript/lang javascript/node-crypto \
+            typescript/lang typescript/react yaml/github-actions; do
+            rules+=(--config "/rules/${folder}/security")
+          done
+
+          read_folder() {
+            local label="$1" folder="$2" report="$3" code=0
+            docker run --rm --pull never --network none \
+              --volume "${folder}:/src:ro" --volume "${GITHUB_WORKSPACE}/rules:/rules:ro" \
+              "${IMAGE}" semgrep scan "${rules[@]}" --metrics off --disable-version-check \
+              --disable-nosem --strict --severity ERROR --json --time /src \
+              > "${report}" 2> "${work}/messages.txt" || code=$?
+            if ! jq -es 'length == 1 and (.[0] | [.results, .errors, .paths.scanned, .time.rules]
+              | all(type == "array"))' "${report}" > /dev/null 2>&1; then
+              echo "${label}: the tool gave no complete report and answered ${code}."
+              exit 1
+            fi
+            jq -r '.errors[] | "Scan error: \(.type | if type == "array" then .[0] else . end | @json), file \(.path | @json)"' "${report}"
+            jq -r --arg label "${label}" '"\($label): files read \(.paths.scanned | length), error-level rules loaded \(.time.rules | length)."' "${report}"
+            if [ "${code}" -ne 0 ] || ! jq -e '(.errors | length) == 0 and (.paths.scanned | length) > 0
+              and (.time.rules | length) > 0' "${report}" > /dev/null; then
+              echo "${label}: the reading is not complete. The tool answered ${code}."
+              exit 1
+            fi
+          }
+
+          read_folder "Proof with a fault" "${work}/with" "${work}/with.json"
+          if ! jq -e 'any(.results[]; .check_id | endswith(".create-de-cipher-no-iv"))' "${work}/with.json" > /dev/null; then
+            echo "Proof failed: the fault was not found."
+            exit 1
+          fi
+          read_folder "Proof without the fault" "${work}/without" "${work}/without.json"
+          if ! jq -e '.results == []' "${work}/without.json" > /dev/null; then
+            echo "Proof failed: something was found in a file without the fault."
+            exit 1
+          fi
+          echo "Proof passed: the fault is found, and the same file without it passes."
+
+          read_folder "The code" "${GITHUB_WORKSPACE}/code" "${work}/code.json"
+          jq -r '.results[] | "Found: rule \(.check_id | split(".") | last), file \(.path | @json), line \(.start.line)"' "${work}/code.json"
+          if ! jq -e '.results == []' "${work}/code.json" > /dev/null; then
+            echo "The code has a fault that an error-level rule names. Repair it in a change of its own."
+            exit 1
+          fi
+          echo "Nothing found in the code."
+```
+
 ### `.github/workflows/smoke.yml`
 
 ```yaml
@@ -1491,7 +1606,7 @@ The Vercel project is connected to this repository.
 `.github/workflows/ci.yml` runs on every pull request and on every push to `main`, with the Node.js
 version named in `.nvmrc`. The rule of the project is that a pull request is not merged until every
 check has passed on its latest commit. A rule on `main` enforces it: a change goes in through a pull
-request, with its four checks passed on a branch that is up to date, and `main` cannot be
+request, with the checks it names passed on a branch that is up to date, and `main` cannot be
 force-pushed or deleted. Each check fails when:
 
 - **Install** (`npm ci`): `package.json` and the lock file do not agree.
@@ -1513,12 +1628,18 @@ force-pushed or deleted. Each check fails when:
   like a secret is found in the text files of the commits of the change. Before it reads them,
   every run proves that the scanner, with its built-in rules, catches a made-up key in the form of
   a GitHub token; a run that cannot prove it is refused as well.
+- **Static analysis** (`.github/workflows/static-analysis.yml`, called by `ci.yml`): the code holds a
+  fault that one of the tool's error-level security rules names, or the reading is not complete.
+  Every run first proves that a seeded fault is found and that the same file without it passes.
 
 The secret scan reads the text files of the commits of a change and nothing older: it does not
 scan the history of the project. It does not read `package-lock.json`, `node_modules`, pictures,
 fonts, PDF and office files, any other file git treats as binary, commit messages or the text of
 pull requests. For a finding, the log names the rule, file, line and commit, and leaves out the
 value found in the file.
+
+Static analysis reads the code of the project as it stands in the change. It does not follow data
+from one file to another. For a finding, the log names the rule, file and line.
 
 GitHub's own secret scanning and push protection are also switched on for this repository.
 
