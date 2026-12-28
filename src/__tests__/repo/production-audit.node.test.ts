@@ -1,6 +1,14 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -27,6 +35,8 @@ const CLEAN =
 let made = 0;
 
 jest.setTimeout(30_000);
+
+afterAll(() => rmSync(ROOM, { recursive: true, force: true, maxRetries: 3 }));
 
 const entry = (name: string, version: string, more: Entry = {}): Entry => ({
   version,

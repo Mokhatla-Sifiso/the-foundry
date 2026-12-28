@@ -13,6 +13,7 @@ import {
   CONSENT_COOKIE_MAX_AGE,
   DEFAULT_REJECTED,
   parseConsent,
+  savedAnswer,
   serializeConsent,
   type ConsentChoices,
   type ConsentRecord,
@@ -46,11 +47,6 @@ export function bannerVisible({
 }: Pick<ConsentContextValue, "resolved" | "open">): boolean {
   return !resolved || open;
 }
-function readCookie(name: string): string | null {
-  if (typeof document === "undefined") return null;
-  const match = document.cookie.match(new RegExp("(?:^|; )" + name + "=([^;]*)"));
-  return match ? match[1] : null;
-}
 function writeCookie(name: string, value: string, maxAge: number): void {
   if (typeof document === "undefined") return;
   const isSecure = typeof location !== "undefined" && location.protocol === "https:";
@@ -67,9 +63,9 @@ export function ConsentProvider({ children }: { children: React.ReactNode }): Re
   );
   const [saved, setSaved] = useState<ConsentRecord | null>(null);
   const [open, setOpen] = useState(false);
-  const rawCookie = hydrated ? readCookie(CONSENT_COOKIE) : null;
+  const rawCookie = hydrated ? savedAnswer() : null;
   const cookieRecord = useMemo(() => parseConsent(rawCookie), [rawCookie]);
-  const record = saved ?? cookieRecord;
+  const record = cookieRecord ?? saved;
   const resolved = saved !== null || (hydrated && cookieRecord !== null);
   const save = useCallback(
     async (choices: ConsentChoices, action: ConsentAction = "update"): Promise<void> => {

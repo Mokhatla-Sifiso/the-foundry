@@ -7,8 +7,9 @@ import { TabAccessScript } from "@/components/TabAccessScript";
 import { Toaster } from "@/components/primitives/Toaster";
 import { ConsentProvider } from "@/components/privacy/ConsentProvider";
 import { ConsentBanner } from "@/components/privacy/ConsentBanner";
+import { CookiePreferences } from "@/components/privacy/CookiePreferences";
 import { GoogleAnalytics } from "@/components/analytics/GoogleAnalytics";
-import { SpeedInsights } from "@vercel/speed-insights/next";
+import { PageSpeed } from "@/components/analytics/PageSpeed";
 import { SITE } from "@/lib/constants";
 import { SITE_URL } from "@/lib/site-url";
 import { RETURN_HEADER } from "@/lib/gate/access";
@@ -188,10 +189,11 @@ export default async function RootLayout({
         <Loader />
         <ConsentProvider>
           {children}
+          <CookiePreferences />
           <ConsentBanner />
           <GoogleAnalytics nonce={nonce} />
         </ConsentProvider>
-        <SpeedInsights />
+        <PageSpeed />
         <Toaster />
       </body>
     </html>

@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
-import { headers } from "next/headers";
 import { getSessionContext } from "@/lib/auth/admin";
 import { createGuestRequest, guestStateForEmail, renotifyPendingRequest } from "@/lib/access/guest";
 import { NotifyError } from "@/lib/access/notify";
 import { GUEST_RESOURCE_KEYS } from "@/lib/access/resources";
-import { clientIp, rateLimit } from "@/lib/rate-limit";
+import { rateLimit } from "@/lib/rate-limit";
 import { SITE } from "@/lib/constants";
 export async function POST(request: Request): Promise<Response> {
   try {
@@ -36,14 +35,11 @@ export async function POST(request: Request): Promise<Response> {
         { status: 400 },
       );
     }
-    const hdrs = await headers();
     await createGuestRequest({
       email: ctx.email,
       name: ctx.name || "Guest",
       resources,
       message,
-      ip: clientIp(hdrs),
-      ua: hdrs.get("user-agent"),
     });
     return NextResponse.json({ ok: true, status: "pending" });
   } catch (err) {
