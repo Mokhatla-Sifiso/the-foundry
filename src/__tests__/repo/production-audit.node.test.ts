@@ -109,7 +109,10 @@ if (args[0] === "install" && args.includes("--package-lock-only")) {
 }
 `;
 
-function audit(scene: Scene): { passed: boolean; output: string; calls: string[][]; dir: string } {
+function audit(
+  scene: Scene,
+  args: string[] = [],
+): { passed: boolean; output: string; calls: string[][]; dir: string } {
   const dir = path.join(ROOM, `check-out-${(made += 1)}`);
   const scenePath = `${dir}.scene.json`;
   mkdirSync(dir);
@@ -126,7 +129,7 @@ function audit(scene: Scene): { passed: boolean; output: string; calls: string[]
   writeFileSync(`${scenePath}.calls`, "");
   readFileSync(SCRIPT);
   cpSync(SCRIPTS, path.join(dir, ".github/scripts"), { recursive: true });
-  const result = spawnSync(process.execPath, [SCRIPT], {
+  const result = spawnSync(process.execPath, [SCRIPT, ...args], {
     cwd: dir,
     env: { NODE_ENV: "test", PATH: `${BIN}${path.delimiter}${process.env.PATH}`, SCENE: scenePath },
     encoding: "utf8",
@@ -265,4 +268,29 @@ describe("production audit", () => {
     };
     expect(audit({ real: nested, put: nested })).toMatchObject({ passed: passes });
   });
+
+  it("keeps the list it has checked, also when the audit then fails", () => {
+    const { passed, dir } = audit({ advisories: { ...KNOWN, beta: "high" } }, ["--keep", "kept"]);
+    const read = (file: string) => JSON.parse(readFileSync(path.join(dir, "kept", file), "utf8"));
+    expect(passed).toBe(false);
+    expect(read("package.json").devDependencies).toBeUndefined();
+    expect(Object.keys(read("package-lock.json").packages)).toEqual([
+      "",
+      "node_modules/beta",
+      "node_modules/gamma",
+      "node_modules/alpha",
+    ]);
+  });
+
+  it("keeps no list that fails the checks", () => {
+    const { passed, dir } = audit({ drop: ["node_modules/beta"] }, ["--keep", "kept"]);
+    expect([passed, readdirSync(dir)]).toEqual([false, expect.not.arrayContaining(["kept"])]);
+  });
+
+  it.each([[["--keep"]], [["--other", "kept"]], [["--keep", "kept", "more"]]])(
+    "fails on the options %j",
+    (args) => {
+      expect(audit({}, args)).toMatchObject({ passed: false, calls: [] });
+    },
+  );
 });
