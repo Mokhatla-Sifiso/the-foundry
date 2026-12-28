@@ -106,21 +106,24 @@ describe("The way back in the header", () => {
     expect(parseFloat(size)).toBeLessThanOrEqual(24);
   };
 
-  it.each([320, 359])("is a round arrow of 44 by 44 that keeps its name, at %i wide", (wide) => {
-    const { link, shown, at } = parts(wide);
-    expect(link).toHaveAccessibleName("Back to site");
-    expect(shown).toBe(false);
-    expect([at("width"), at("height"), at("padding")]).toEqual([
-      "44px",
-      "44px",
-      expect.stringMatching(/^(0(px)? ?)+$/),
-    ]);
-    expect(at("border-radius") === "50%" || parseFloat(at("border-radius")) >= 22).toBe(true);
-    expect(["justify-content", "place-items", "place-content"].map(at)).toContain("center");
-    showsItsArrow(link);
-  });
+  it.each([320, 360, 374])(
+    "is a round arrow of 44 by 44 that keeps its name, at %i wide",
+    (wide) => {
+      const { link, shown, at } = parts(wide);
+      expect(link).toHaveAccessibleName("Back to site");
+      expect(shown).toBe(false);
+      expect([at("width"), at("height"), at("padding")]).toEqual([
+        "44px",
+        "44px",
+        expect.stringMatching(/^(0(px)? ?)+$/),
+      ]);
+      expect(at("border-radius") === "50%" || parseFloat(at("border-radius")) >= 22).toBe(true);
+      expect(["justify-content", "place-items", "place-content"].map(at)).toContain("center");
+      showsItsArrow(link);
+    },
+  );
 
-  it.each([360, 390, 1440])("shows its words and its arrow at %i wide", (wide) => {
+  it.each([375, 390, 1440])("shows its words and its arrow at %i wide", (wide) => {
     const { link, shown, at } = parts(wide);
     expect(link).toHaveAccessibleName("Back to site");
     expect([shown, seen(link)]).toEqual([true, true]);

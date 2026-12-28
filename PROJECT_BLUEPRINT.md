@@ -10271,7 +10271,7 @@ input {
   width: 18px;
   height: 18px;
 }
-@media (width < 360px) {
+@media (width < 375px) {
   .backlink {
     justify-content: center;
     width: 44px;
