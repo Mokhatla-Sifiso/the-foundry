@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo, type Server } from "node:net";
 import { tmpdir } from "node:os";
@@ -9,6 +10,11 @@ const BASE = 'CREATE TABLE "thing" ("id" TEXT NOT NULL PRIMARY KEY, "note" TEXT)
 const ROW = `INSERT INTO "thing" VALUES ('one', NULL);`;
 const ADD = 'ALTER TABLE "thing" ADD COLUMN "a" TEXT;';
 const DROP = 'ALTER TABLE "thing" DROP COLUMN "a";';
+const LOSE = 'ALTER TABLE "thing" DROP COLUMN "note";';
+const BACK = 'ALTER TABLE "thing" ADD COLUMN "note" TEXT;';
+const FILL = `UPDATE "thing" SET "a" = 'x'; ALTER TABLE "thing" ALTER "a" SET NOT NULL;`;
+const GROWS =
+  'DO $$ BEGIN IF EXISTS (SELECT 1 FROM "thing") THEN CREATE INDEX "extra" ON "thing" ("note"); END IF; END $$;';
 const LINKED =
   'CREATE TABLE "part" ("id" TEXT PRIMARY KEY, "of" TEXT REFERENCES "thing" ON DELETE CASCADE);';
 const MORE = `ALTER TABLE "thing" ADD CONSTRAINT "c" CHECK ("id" <> ''); CREATE TYPE "k" AS ENUM ('v');
@@ -20,9 +26,14 @@ jest.setTimeout(60_000);
 
 const wrap = (sql: string): string => `BEGIN;\nSET LOCAL lock_timeout = '3s';\n${sql}\nCOMMIT;\n`;
 
+const approval = (sql: string): string =>
+  `Architect approval: ${createHash("sha256").update(wrap(sql)).digest("hex")}\n`;
+
 interface Change {
   up: string;
   down?: string;
+  raw?: string;
+  approved?: string;
   rows?: string;
 }
 
@@ -41,8 +52,9 @@ function made(changes: Change[], rows = ROW, baseline = true): string {
   changes.forEach((change, index) => {
     const name = `2027010100000${index}_change`;
     const at = `prisma/migrations/${name}`;
-    put(`${at}/migration.sql`, wrap(change.up));
+    put(`${at}/migration.sql`, change.raw ?? wrap(change.up));
     if (change.down !== undefined) put(`${at}/down.sql`, change.down && wrap(change.down));
+    if (change.approved) put(`${at}/architect-approval.txt`, change.approved);
     if (change.rows) put(`prisma/made-up-data/${name}.sql`, change.rows);
   });
   return dir;
@@ -61,6 +73,137 @@ function check(cwd: string, args: string[] = [], env: Record<string, string> = {
     );
   });
 }
+
+const OLD = `INSERT INTO "old" VALUES ('two');`;
+const DROP_OLD = 'DROP TABLE "old";';
+const DROP_INDEX = 'DROP INDEX "i";';
+const KIND = "CREATE TYPE k AS ENUM ('a');";
+const UNREAD = /cannot be read with certainty/;
+const ENDS = /write the file with plain line ends/;
+const PLAIN_ROWS = /rows file may hold no/;
+const column = (rest: string): string => `ALTER TABLE "thing" ADD COLUMN "a" ${rest};`;
+const moved = (change: string): string =>
+  `CREATE TABLE "old" AS WITH moved AS (${change} WHERE "note" <> 'n' RETURNING "id") SELECT * FROM moved;`;
+
+const HELD: [string, Change, RegExp][] = [
+  [
+    "a DROP after a carriage return",
+    { up: `${ADD} -- note\rDROP TABLE "thing";`, down: DROP },
+    ENDS,
+  ],
+  [
+    "a DELETE after a carriage return",
+    { up: `${ADD} -- note\rDELETE FROM "thing";`, down: DROP },
+    ENDS,
+  ],
+  [
+    "a DELETE inside CREATE TABLE AS",
+    { up: moved('DELETE FROM "thing"'), down: DROP_OLD, rows: OLD },
+    /not on the list: CREATE TABLE/,
+  ],
+  [
+    "an UPDATE inside CREATE TABLE AS",
+    { up: moved('UPDATE "thing" SET "note" = NULL'), down: DROP_OLD, rows: OLD },
+    /not on the list: CREATE TABLE/,
+  ],
+  [
+    "a DELETE between two names with a dollar sign",
+    {
+      up: `CREATE TABLE a$x$ ("i" TEXT); DELETE FROM "thing" WHERE "note" <> 'n'; CREATE TABLE b$x$ ("i" TEXT);`,
+      down: "DROP TABLE a$x$; DROP TABLE b$x$;",
+      rows: "INSERT INTO a$x$ VALUES ('1'); INSERT INTO b$x$ VALUES ('1');",
+    },
+    PLAIN_ROWS,
+  ],
+  [
+    "made-up rows that delete",
+    { up: ADD, down: DROP, rows: 'DELETE FROM "thing";' },
+    /only INSERT INTO/,
+  ],
+  [
+    "a DELETE between two columns with a dollar sign",
+    {
+      up: `ALTER TABLE "thing" ADD a$x$ TEXT; DELETE FROM "thing" WHERE "note" <> 'n'; ALTER TABLE "thing" ADD b$x$ TEXT;`,
+      down: 'ALTER TABLE "thing" DROP a$x$, DROP b$x$;',
+    },
+    UNREAD,
+  ],
+  [
+    "made-up rows that hide a DELETE behind an alias",
+    {
+      up: ADD,
+      down: DROP,
+      rows: `INSERT INTO "thing" AS a$x$ VALUES ('2'); DELETE FROM "thing"; INSERT INTO "thing" AS b$x$ VALUES ('3');`,
+    },
+    PLAIN_ROWS,
+  ],
+  [
+    "a sign inside quotes in a made-up row",
+    { up: ADD, down: DROP, rows: `INSERT INTO "thing" VALUES ('2', '$');` },
+    PLAIN_ROWS,
+  ],
+  [
+    "a made-up row that changes an earlier one",
+    {
+      up: ADD,
+      down: DROP,
+      rows: `INSERT INTO "thing" ("id") VALUES ('one') ON CONFLICT ("id") DO UPDATE SET "note" = 'x';`,
+    },
+    /only INSERT INTO/,
+  ],
+  [
+    "made-up rows that are selected",
+    { up: ADD, down: DROP, rows: `INSERT INTO "thing" SELECT '2', NULL;` },
+    /only INSERT INTO/,
+  ],
+  ["a carriage return in a down file", { up: ADD, down: `${DROP}\r` }, ENDS],
+  ["a carriage return in made-up rows", { up: ADD, down: DROP, rows: `${ROW}\r` }, PLAIN_ROWS],
+  ["a dollar sign in quotes", { up: column("TEXT DEFAULT '$'"), down: DROP }, UNREAD],
+  ["a backslash", { up: column("TEXT DEFAULT E'\\n'"), down: DROP }, UNREAD],
+  ["a block comment", { up: `/* note */ ${ADD}`, down: DROP }, UNREAD],
+  [
+    "a table that inherits",
+    { up: 'CREATE TABLE "old" () INHERITS ("thing");', down: DROP_OLD, rows: OLD },
+    /not on the list: CREATE TABLE/,
+  ],
+  [
+    "a table in another schema",
+    { up: 'CREATE TABLE public."old" ("id" TEXT);', down: DROP_OLD, rows: OLD },
+    /not on the list: CREATE TABLE/,
+  ],
+  [
+    "a list value put before another",
+    { up: `${KIND} ALTER TYPE k ADD VALUE 'b' BEFORE 'a';`, down: "DROP TYPE k;" },
+    /not on the list: ALTER TYPE/,
+  ],
+  [
+    "IF NOT EXISTS",
+    { up: 'ALTER TABLE "thing" ADD COLUMN IF NOT EXISTS "a" TEXT;', down: DROP },
+    /not on the list: ALTER/,
+  ],
+  [
+    "an index on an expression",
+    { up: 'CREATE INDEX "i" ON "thing" (lower("note"));', down: DROP_INDEX },
+    /not on the list: CREATE INDEX/,
+  ],
+  [
+    "an index with WHERE",
+    { up: 'CREATE INDEX "i" ON "thing" ("note") WHERE "note" IS NULL;', down: DROP_INDEX },
+    /not on the list: CREATE INDEX/,
+  ],
+  [
+    "a default from a function",
+    { up: column("TIMESTAMP DEFAULT now()"), down: DROP },
+    /not on the list: ALTER/,
+  ],
+  ["SERIAL", { up: column("SERIAL"), down: DROP }, /not on the list: ALTER/],
+  ["a quoted serial8", { up: column('"serial8"'), down: DROP }, /not on the list: ALTER/],
+  [
+    "a generated column",
+    { up: column('TEXT GENERATED ALWAYS AS ("note") STORED'), down: DROP },
+    /not on the list: ALTER/,
+  ],
+];
 
 const REFUSED: [string, Change[], RegExp][] = [
   ["a broken migration", [{ up: `${ADD} SELECT nothing;`, down: DROP }], /nothing of it stayed/],
@@ -93,13 +236,77 @@ const REFUSED: [string, Change[], RegExp][] = [
   ],
   [
     "rows that make the two ways end differently",
+    [{ up: GROWS, down: 'DROP INDEX IF EXISTS "extra";', approved: approval(GROWS) }],
+    /differs with rows: index thing\.extra/,
+  ],
+  ["no BEGIN", [{ up: ADD, raw: ADD, down: DROP }], /in the three lines/],
+  ["a second COMMIT", [{ up: `COMMIT; ${ADD}`, down: DROP }], /in the three lines/],
+  ["a second COMMIT in a down file", [{ up: ADD, down: `COMMIT; ${DROP}` }], /in the three lines/],
+  ["no COMMIT", [{ up: ADD, raw: wrap(ADD).slice(0, -8), down: DROP }], /in the three lines/],
+  ["another wait", [{ up: `SET lock_timeout = 0; ${ADD}`, down: DROP }], /in the three lines/],
+  ["a dropped column", [{ up: LOSE, down: BACK }], /gone: column thing\.note/],
+  [
+    "a renamed column",
+    [{ up: 'ALTER TABLE "thing" RENAME "note" TO "a";', down: `${DROP} ${BACK}` }],
+    /gone: column thing\.note/,
+  ],
+  [
+    "a changed type",
     [
       {
-        up: 'DO $$ BEGIN IF EXISTS (SELECT 1 FROM "thing") THEN CREATE INDEX "extra" ON "thing" ("note"); END IF; END $$;',
-        down: 'DROP INDEX IF EXISTS "extra";',
+        up: 'ALTER TABLE "thing" ALTER "note" TYPE VARCHAR(9);',
+        down: 'ALTER TABLE "thing" ALTER "note" TYPE TEXT;',
       },
     ],
-    /differs with rows: index extra/,
+    /changed: column thing\.note/,
+  ],
+  [
+    "a new required column without a default",
+    [{ up: 'ALTER TABLE "thing" ADD COLUMN "a" TEXT NOT NULL;', down: DROP }],
+    /statement 3: .*null/,
+  ],
+  [
+    "a column that is filled and then required",
+    [{ up: `${ADD} ${FILL}`, down: DROP }],
+    /required without a default: thing\.a/,
+  ],
+  [
+    "an UPDATE",
+    [{ up: `UPDATE "thing" SET "note" = 'x' WHERE false;`, down: "SELECT 1;" }],
+    /not on the list: UPDATE/,
+  ],
+  ["a DELETE", [{ up: 'DELETE FROM "thing" WHERE false;', down: "SELECT 1;" }], /list: DELETE/],
+  ["a TRUNCATE", [{ up: 'TRUNCATE "thing";', down: ROW }], /rows of thing are gone or changed/],
+  ["a DO block", [{ up: "DO $$ BEGIN NULL; END $$;", down: "SELECT 1;" }], /not on the list: DO/],
+  [
+    "a second action in one statement",
+    [{ up: `${ADD.slice(0, -1)}, DISABLE TRIGGER ALL;`, down: DROP }],
+    /not on the list: ALTER/,
+  ],
+  [
+    "a unique index on a table that exists",
+    [{ up: 'CREATE UNIQUE INDEX "once" ON "thing"("note");', down: 'DROP INDEX "once";' }],
+    /unique index on an existing table: thing\.once/,
+  ],
+  [
+    "a constraint on a table that exists",
+    [
+      {
+        up: 'ALTER TABLE "thing" ADD CONSTRAINT "short" CHECK (length("note") < 9);',
+        down: 'ALTER TABLE "thing" DROP CONSTRAINT "short";',
+      },
+    ],
+    /constraint on an existing table: thing\.short/,
+  ],
+  [
+    "an approval for another text",
+    [{ up: LOSE, down: BACK, approved: approval(ADD) }],
+    /gone: column thing\.note/,
+  ],
+  [
+    "an approval that is not needed",
+    [{ up: ADD, down: DROP, approved: approval(ADD) }],
+    /approval is not needed/,
   ],
 ];
 
@@ -108,6 +315,31 @@ describe("the migration check", () => {
     const { code, out } = await check(made(changes));
     expect(out).toMatch(reason);
     expect(code).toBe(1);
+  });
+
+  it("refuses a new migration with an early date and no BEGIN and COMMIT", async () => {
+    const dir = made([]);
+    const at = path.join(dir, "prisma/migrations/20261001000000_early");
+    mkdirSync(at);
+    writeFileSync(path.join(at, "migration.sql"), ADD);
+    writeFileSync(path.join(at, "down.sql"), DROP);
+    const { code, out } = await check(dir);
+    expect(out).toMatch(/20261001000000_early: .*in the three lines/);
+    expect(code).toBe(1);
+  });
+
+  it.each(HELD)("does not pass %s", async (_name, change, reason) => {
+    const { code, out } = await check(made([change]), ["--for-live"]);
+    expect(out).toMatch(reason);
+    expect(code).toBe(1);
+  });
+
+  it("says what was approved, and does not say passed", async () => {
+    const dir = made([{ up: LOSE, down: BACK, approved: approval(LOSE) }]);
+    const { code, out } = await check(dir);
+    expect(out).toMatch(/_change: approved: gone: column thing\.note/);
+    expect(out).not.toMatch(/_change: passed/);
+    expect(code).toBe(0);
   });
 
   it.each([
@@ -153,6 +385,16 @@ describe("the migration check", () => {
     expect(out).toMatch(/: passed/);
     expect(out).not.toMatch(/: (?!passed)/);
     expect(code).toBe(0);
+  });
+
+  it("ignores every approval for the live database", async () => {
+    const dir = made([
+      { up: LOSE, down: BACK, approved: approval(LOSE) },
+      { up: ADD, down: DROP },
+    ]);
+    const { code, out } = await check(dir, ["--for-live"]);
+    expect(out).toMatch(/gone: column thing\.note/);
+    expect(code).toBe(1);
   });
 });
 
