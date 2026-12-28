@@ -1,11 +1,11 @@
 const SITE = "https://www.mzwakhemokhatla.co.za";
 const VERSION = "/api/version";
 const PAGES = [
-  ["/", true],
-  ["/privacy", true],
-  ["/legal/privacy", false],
+  { path: "/", gated: true },
+  { path: "/privacy", gated: true },
+  { path: "/legal/privacy", gated: false },
 ];
-const NINE = [
+const SECURITY_HEADERS = [
   "Strict-Transport-Security",
   "X-Content-Type-Options",
   "X-Frame-Options",
@@ -73,8 +73,8 @@ function deployed(answer) {
   }
 }
 
-function nine(path, headers) {
-  const lacking = NINE.filter((name) => !headers.get(name));
+function securityHeaders(path, headers) {
+  const lacking = SECURITY_HEADERS.filter((name) => !headers.get(name));
   const named = lacking.length === 0 ? "" : `, missing or empty: ${lacking.join(", ")}`;
   report(lacking.length === 0, path, `the nine security headers${named}`);
 }
@@ -105,12 +105,12 @@ for (let attempt = 1; attempt <= TRIES; attempt += 1) {
 }
 if (!answer.failed) {
   report(found === expected, VERSION, "the commit is the expected one");
-  nine(VERSION, answer.headers);
+  securityHeaders(VERSION, answer.headers);
 } else {
   report(false, VERSION, "cannot be reached");
 }
 
-for (const [path, gated] of PAGES) {
+for (const { path, gated } of PAGES) {
   const page = await read(path);
   if (page.failed) {
     report(false, path, "cannot be reached");
@@ -124,7 +124,7 @@ for (const [path, gated] of PAGES) {
   report(page.status === 200, path, `status 200, answered ${page.status}`);
   report(gate === gated, path, gated ? "the gate is shown" : "the gate is not shown");
   report(Boolean(page.headers.get("Content-Security-Policy")), path, "the content policy");
-  nine(path, page.headers);
+  securityHeaders(path, page.headers);
   report(
     fonts.length === 1 && right,
     path,
