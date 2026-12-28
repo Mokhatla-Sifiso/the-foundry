@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 
 let sheets: CSSRule[] = [];
 let width = 1440;
+let pointed: Element | null = null;
 
 export function open(files: string[], theme: string, wide = 1440): void {
   document.documentElement.setAttribute("data-theme", theme);
@@ -17,6 +18,9 @@ export function open(files: string[], theme: string, wide = 1440): void {
     style.remove();
     return rules;
   });
+}
+export function point(at: Element | null): void {
+  pointed = at;
 }
 const applies = (query: string): boolean =>
   query.split(",").some((part) =>
@@ -51,7 +55,8 @@ export function own(el: Element, name: string): string {
   };
   for (const { selectorText, style } of styles(sheets))
     for (const one of selectorText.split(/,(?![^(]*\))/).map((text) => text.trim()))
-      if (!one.includes("::") && el.matches(one)) take(style, weight(one));
+      if (!one.includes("::") && el.matches(el === pointed ? one.replace(/:hover/g, "") : one))
+        take(style, weight(one));
   take((el as HTMLElement).style, 1e6);
   return found.value;
 }

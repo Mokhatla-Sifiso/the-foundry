@@ -1,5 +1,6 @@
 jest.mock("framer-motion");
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import { HTTPAccessErrorFallback } from "next/dist/client/components/http-access-fallback/error-fallback";
 import CookiesPage from "@/app/legal/cookies/page";
 import PrivacyPage from "@/app/legal/privacy/page";
 import TermsPage from "@/app/legal/terms/page";
@@ -7,11 +8,13 @@ import { AgreementChecks } from "@/components/access/AgreementChecks";
 import { IconCheck } from "@/components/primitives/icons";
 import { ConsentBanner } from "@/components/privacy/ConsentBanner";
 import { ConsentProvider } from "@/components/privacy/ConsentProvider";
+import { CookiePreferences } from "@/components/privacy/CookiePreferences";
 import { Approved } from "@/components/recruiter/Approved";
 import { Field } from "@/components/recruiter/Field";
 import { Otp } from "@/components/recruiter/Otp";
 import { TopBar } from "@/components/recruiter/TopBar";
-import { contrast, open, own, seen, value } from "@/test-support/style-sheets";
+import { Footer } from "@/components/sections/Footer";
+import { contrast, open, own, point, seen, value } from "@/test-support/style-sheets";
 
 const GLOBAL = "src/app/globals.css";
 const RECRUITER = [GLOBAL, "src/app/recruiter/recruiter.css", "src/components/privacy/consent.css"];
@@ -149,4 +152,44 @@ describe("The style sheet of the legal pages", () => {
       }
     },
   );
+});
+
+describe("The style sheet of every page, for a visitor", () => {
+  const EVERY_PAGE = [GLOBAL, "src/components/privacy/consent.css"];
+
+  it.each(THEMES)("sets the small links of the footer readable and 44 high, %s", (theme) => {
+    const { container } = render(<Footer />);
+    const legal = within(container.querySelector(".foot-legal") as HTMLElement);
+    const ways = [...legal.getAllByRole("link"), legal.getByRole("button")];
+    expect(ways).toHaveLength(4);
+    for (const wide of [320, 390, 1440]) {
+      open(EVERY_PAGE, theme, wide);
+      for (const way of ways) {
+        expect([own(way, "display"), own(way, "align-items")]).toEqual(["inline-flex", "center"]);
+        expect(parseFloat(own(way, "min-height"))).toBeGreaterThanOrEqual(44);
+        expect(contrast(way)).toBeGreaterThanOrEqual(4.5);
+        point(way);
+        expect(contrast(way)).toBeGreaterThanOrEqual(4.5);
+        expect(own(way, "text-decoration")).toContain("underline");
+        point(null);
+      }
+    }
+  });
+
+  it.each(THEMES)("gives the cookie button the colour of the not-found page, %s", (theme) => {
+    const { container } = render(
+      <>
+        <HTTPAccessErrorFallback status={404} message="This page could not be found." />
+        <CookiePreferences />
+      </>,
+    );
+    const drawn = container.querySelector("style")?.textContent ?? "";
+    expect(drawn).toMatch(/^body\{color:#000;background:#fff;/);
+    expect(drawn).toMatch(/\(prefers-color-scheme:dark\)\{body\{color:#fff;background:#000\}/);
+    open(EVERY_PAGE, theme);
+    const button = screen.getByRole("button", { name: "Cookie preferences" });
+    expect([seen(button), own(button, "color")]).toEqual([true, "inherit"]);
+    container.querySelector("h1")?.remove();
+    expect(value(button, "color")).toMatch(/^#/);
+  });
 });
