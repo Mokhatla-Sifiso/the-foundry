@@ -405,8 +405,10 @@ describe("the database the migration check works on", () => {
 
   beforeAll(async () => {
     server = createServer((socket) => {
-      calls.push("connected");
-      socket.destroy();
+      socket.once("data", (first) => {
+        calls.push(first.toString());
+        socket.destroy();
+      });
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     port = (server.address() as AddressInfo).port;
@@ -424,14 +426,33 @@ describe("the database the migration check works on", () => {
       PGUSER: "someone",
       PGPASSWORD: "secret",
       PGDATABASE: "live",
+      PGAPPNAME: "someone",
     };
   };
 
-  it("refuses an argument it does not know", async () => {
-    const { code, out } = await check(made([]), [`postgres://127.0.0.1:${port}/live`], live());
+  it.each([
+    ["--anything"],
+    ["--server"],
+    ["--server", "localhost:5432"],
+    ["--server", "10.0.0.1:5432"],
+    ["--server", "127.0.0.1"],
+    ["--server", "127.0.0.1:99999"],
+    ["--server", "secret@127.0.0.1:5432"],
+    ["--server", "postgres://postgres@127.0.0.1:5432/live"],
+  ])("refuses to start with %s %s", async (...args) => {
+    const { code, out } = await check(made([]), args, live());
     expect(out).toMatch(/Use: /);
     expect(code).toBe(2);
     expect(calls).toEqual([]);
+  });
+
+  it("asks a given server with its own user and database only, and fails without it", async () => {
+    const { code, out } = await check(made([]), ["--server", `127.0.0.1:${port}`], live());
+    expect(out).toMatch(/the check on the server did not finish within 20 seconds/);
+    expect(code).toBe(1);
+    expect(new Set(calls).size).toBe(1);
+    expect(calls[0]).toContain("user\0postgres\0database\0postgres\0");
+    expect(calls[0]).not.toMatch(/someone|secret|live/);
   });
 
   it("never calls the address that the settings name", async () => {

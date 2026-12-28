@@ -753,6 +753,7 @@ Useful: `npm run typecheck`, `npm run test`, `npm run test:coverage`, `npm run l
     "eslint-config-next": "16.5.3",
     "jest": "^30.4.2",
     "jest-environment-jsdom": "^30.4.1",
+    "postgres": "3.4.7",
     "prettier": "^3.8.4",
     "prisma": "^7.8.0",
     "tailwindcss": "^4",
