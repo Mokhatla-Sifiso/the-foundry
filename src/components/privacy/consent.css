@@ -24,6 +24,10 @@ body:has(.foot) .cookie-preferences {
   display: none;
 }
 
+body:has(.next-error-h1) .cookie-preferences {
+  color: inherit;
+}
+
 .consent {
   position: fixed;
   bottom: 16px;
@@ -71,9 +75,13 @@ html[data-theme="dark"] .consent {
 }
 
 .consent-copy a {
-  color: var(--candy, #2563eb);
+  color: #2a6f93;
   text-decoration: underline;
   font-weight: 600;
+}
+
+[data-theme="dark"] .consent-copy a {
+  color: var(--candy);
 }
 
 .consent-actions {
