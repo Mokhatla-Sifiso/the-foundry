@@ -7,6 +7,7 @@ import { isGranted } from "@/lib/privacy/consent";
 import {
   GA_MEASUREMENT_ID,
   clearGaCookies,
+  gaPage,
   gaPageView,
   isGaConfigured,
   setGaDisabled,
@@ -24,6 +25,7 @@ export function GoogleAnalytics({ nonce }: GoogleAnalyticsProps): React.ReactEle
   const active = granted && !beganWithout && !PAGES_WITHOUT.has(pathname);
   const everGranted = useRef(false);
   const firstView = useRef(true);
+  const pathSeen = useRef(pathname);
 
   useEffect(() => {
     if (granted) {
@@ -40,12 +42,15 @@ export function GoogleAnalytics({ nonce }: GoogleAnalyticsProps): React.ReactEle
   }, [granted]);
 
   useEffect(() => {
+    const pathBefore = pathSeen.current;
+    pathSeen.current = pathname;
     if (!active) return;
     if (firstView.current) {
       firstView.current = false;
       return;
     }
-    gaPageView(pathname);
+    gaPage(pathname, pathBefore);
+    return gaPageView(pathname);
   }, [active, pathname]);
 
   if (!active) return null;
@@ -59,7 +64,7 @@ export function GoogleAnalytics({ nonce }: GoogleAnalyticsProps): React.ReactEle
         src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`}
       />
       <Script id="ga-init" strategy="afterInteractive" nonce={nonce}>
-        {`window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${GA_MEASUREMENT_ID}',{allow_google_signals:false,allow_ad_personalization_signals:false,page_location:location.origin+location.pathname,page_referrer:document.referrer.split(/[?#]/)[0]});`}
+        {`window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('set',{page_location:location.origin+location.pathname,page_referrer:document.referrer.split(/[?#]/)[0]});gtag('config','${GA_MEASUREMENT_ID}',{allow_google_signals:false,allow_ad_personalization_signals:false});`}
       </Script>
     </>
   );
