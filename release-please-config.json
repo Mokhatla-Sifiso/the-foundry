@@ -1,0 +1,11 @@
+{
+  "bootstrap-sha": "e4cfbb1f568488ca9c8f34a4b17557a8157c04eb",
+  "include-component-in-tag": false,
+  "pull-request-header": "The next release: its version and its change log.",
+  "pull-request-footer": "The release job keeps this pull request. Its text is written again when `main` changes.",
+  "packages": {
+    ".": {
+      "release-type": "node"
+    }
+  }
+}

@@ -118,7 +118,11 @@ Root:
 the-foundry/
 ├─ .github/workflows/ci.yml        GitHub Actions: type-check · lint · format · test · build
 ├─ .github/workflows/secret-scan.yml  called by ci.yml: reads the commits of a change for secrets
+├─ .github/workflows/smoke.yml     runs smoke.mjs when the host reports a live deployment
+├─ .github/workflows/release.yml   keeps the release pull request, with the version and change log
+├─ .github/scripts/smoke.mjs       reads the live site and fails if it is not as expected
 ├─ .github/dependabot.yml          Dependabot: proposes package updates once a week
+├─ release-please-config.json  .release-please-manifest.json   release settings and the version
 ├─ .env.example                    env template (values placeholder)
 ├─ .gitignore .nvmrc .prettierignore .prettierrc.json
 ├─ README.md                       setup + launch checklist
@@ -598,7 +602,7 @@ Enterprise-grade consent + data-subject rights, tuned for GDPR / CCPA / POPIA.
 
 - **TypeScript strict**, no `any` (narrow `unknown`), **named exports** (no default exports except Next's required page/layout/route defaults), explicit return types on public functions, `Readonly<>`/`as const` for data.
 - **Prettier** (printWidth 100, double quotes, trailing commas, semicolons) is the canonical formatter (`npm run format`).
-- **No comments, anywhere**: every tracked file is comment-free, tool directives included (JSX, JSDoc, line and block comments, CSS, YAML, SQL, Prisma and Markdown HTML comments), with one exception: the version label beside each action fixed to a commit in the two files under `.github/workflows`. `src/__tests__/repo/no-comments.node.test.ts` fails CI if one appears; in YAML it matches whole-line comments, so it does not see these labels. The knowledge lives in commit messages, PR descriptions and this blueprint instead.
+- **No comments, anywhere**: every tracked file is comment-free, tool directives included (JSX, JSDoc, line and block comments, CSS, YAML, SQL, Prisma and Markdown HTML comments), with one exception: the version label beside each action fixed to a commit in the four files under `.github/workflows`. `src/__tests__/repo/no-comments.node.test.ts` fails CI if one appears; in YAML it matches whole-line comments, so it does not see these labels. The knowledge lives in commit messages, PR descriptions and this blueprint instead.
 - **Content/data** is centralised in `lib/constants.ts` (site copy) and the various `lib/**` modules; components stay presentational.
 
 ---
@@ -627,6 +631,9 @@ With `--server 127.0.0.1:<port>` the same steps run on a full PostgreSQL on this
 - **Env vars** on Vercel: `DATABASE_URL`, `DIRECT_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` (= the deployed origin), `RESEND_API_KEY`, `RESEND_FROM`, and optionally `NEXT_PUBLIC_SITE_URL` / `NEXT_PUBLIC_AUTH_URL`.
 - **DB provisioning**: `npx prisma migrate deploy`, then `npx prisma db seed` (seeds the founding admin).
 - **Custom domain (v1 launch)**, from `README.md`: buy + add the domain in Vercel → Domains; add the DNS records; set `NEXT_PUBLIC_SITE_URL` (+ matching `BETTER_AUTH_URL`) in Vercel env; update `RESEND_FROM` to a verified-domain sender; redeploy; verify `/sitemap.xml` and `/robots.txt` reference the new domain.
+- **Smoke test** (`.github/scripts/smoke.mjs`): reads the live site and fails if it is not as expected. It takes the commit that should be live from `EXPECTED_COMMIT` and sends only `GET`, with no cookie and ten seconds for each answer. `/api/version` must name that commit; while it names another one the script asks again after 30 seconds, three times at most. `/`, `/privacy` (no such page, so the gate answers) and `/legal/privacy` must answer 200, the first two with the gate's form and the third without it, each with a content policy, the nine headers of `next.config.ts` and one early request for the font `onest-latin`. When the gate is taken down, or one of these changes, the script changes in the same pull request. `--address http://127.0.0.1:<port>` points it at a local server; it refuses every other address.
+- **When it runs**: `.github/workflows/smoke.yml` starts it when the host's own account (`35613825`) posts the status `Vercel` as `success` for the newest commit on `main`, or by hand on `main`. A preview, another status, another account or an older commit gives a skipped run. The job only reads the repository, holds no secret, installs no package and is stopped after 5 minutes. When `main` moves on before the host reports, only the newer commit is read.
+- **Releases**: `.github/workflows/release.yml` keeps one pull request with the next version and the change log, and makes the tag and the release once that is merged. Only this job may write to the repository. The steps are in the readme below.
 
 ---
 
@@ -665,7 +672,7 @@ Useful: `npm run typecheck`, `npm run test`, `npm run test:coverage`, `npm run l
 6. Recreate `src/app/globals.css`, `src/app/recruiter/recruiter.css`, `src/components/legal/legal.css`, `src/components/privacy/consent.css` verbatim (Appendix).
 7. Supply binaries: `public/img/Potrait.png`, `public/cv/*.pdf`, `src/app/favicon.ico`; copy `src/app/fonts/*.woff2` and `src/app/fonts/OFL.txt` as they are.
 8. Add `__mocks__/*`, `jest.config.ts`, `jest.setup.ts`, `src/__tests__/**`; `npm test` → 102 pass.
-9. Add `.nvmrc`, `.github/workflows/ci.yml`, `.github/workflows/secret-scan.yml` and `README.md`.
+9. Add `.nvmrc`, `.github/workflows/ci.yml`, `.github/workflows/secret-scan.yml`, `.github/workflows/smoke.yml` with `.github/scripts/smoke.mjs`, `.github/workflows/release.yml` with its two settings files, and `README.md`.
 10. Set env, `npm run dev`, verify; deploy to Vercel per Section 24.
 
 ---
@@ -703,6 +710,8 @@ Useful: `npm run typecheck`, `npm run test`, `npm run test:coverage`, `npm run l
 ## Appendix · Configuration & tooling
 
 ### `package.json`
+
+The version is the one at the time of copying: a release changes it in the file and not here.
 
 ```json
 {
@@ -913,6 +922,7 @@ build
 coverage
 *.lock
 package-lock.json
+CHANGELOG.md
 .env*
 prisma/migrations
 ```
@@ -1412,6 +1422,99 @@ jobs:
           esac
 ```
 
+### `.github/workflows/smoke.yml`
+
+```yaml
+name: Smoke test
+
+on:
+  status:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Read the live site
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.context == 'Vercel' && github.event.state == 'success' &&
+      github.event.sender.id == 35613825 && github.event.sha == github.sha))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+
+      - name: Read the live site
+        env:
+          EXPECTED_COMMIT: ${{ github.sha }}
+        run: node .github/scripts/smoke.mjs
+```
+
+### `.github/workflows/release.yml`
+
+```yaml
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Keep the release pull request
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Keep the release pull request
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+```
+
+### `release-please-config.json`
+
+```json
+{
+  "bootstrap-sha": "e4cfbb1f568488ca9c8f34a4b17557a8157c04eb",
+  "include-component-in-tag": false,
+  "pull-request-header": "The next release: its version and its change log.",
+  "pull-request-footer": "The release job keeps this pull request. Its text is written again when `main` changes.",
+  "packages": {
+    ".": {
+      "release-type": "node"
+    }
+  }
+}
+```
+
+### `.release-please-manifest.json`
+
+```json
+{
+  ".": "0.1.0"
+}
+```
+
 ### `README.md`
 
 ````markdown
@@ -1507,12 +1610,47 @@ enforces the pull request and its checks, not the security approval.
    pipeline's run on `main`.
 5. The pipeline runs again on `main`. After the deployment the DevOps engineer reads the live site
    by hand, with `GET` requests only and nothing submitted, and checks at `/api/version` that the
-   live site runs the merged commit. The next change is merged after the run on `main` has passed
-   and the live site has been read.
+   live site runs the merged commit.
+6. When Vercel reports the deployment as live, `.github/workflows/smoke.yml` reads the live site by
+   itself, with `GET` requests only and no secret. It fails when the live site does not run the
+   newest commit on `main`, or when a page, the gate, a security header or the font is not as
+   expected. A failed run is red under Actions, "Smoke test"; it changes nothing and rolls nothing
+   back. A run marked as skipped has read nothing. Somebody who can write to the repository can
+   also start it there by hand, and switch it off with "Disable workflow".
+
+The next change is merged after the run on `main` and the smoke test have passed and the live site
+has been read.
 
 Before an update of `next`, `react` or `react-dom` is merged, the site is also walked in a browser
 on a local build, and its scroll positions are compared with the version before: links home, Back,
 Forward and links within a page, at two screen sizes.
+
+## Releases
+
+A release gives the site a version number and a public change log. It is separate from going live:
+every merge is live already, and a release is made when there is something worth naming.
+
+`.github/workflows/release.yml` runs at every push to `main` and keeps one release pull request. It
+reads the titles merged since the last release: a `fix` raises the last number of the version, a
+`feat` the middle one and a breaking change the first. The change log lists `feat`, `fix`, `perf`
+and `revert`; the other types are left out and open no release alone. Nobody types a version. The
+list begins after the commit named in `release-please-config.json`, and the version stands in
+`.release-please-manifest.json`. The job uses GitHub's built-in token and merges nothing.
+
+To make a release:
+
+1. Nothing else is merged until the release is. Its pull request may change `package.json`,
+   `package-lock.json`, `.release-please-manifest.json` and `CHANGELOG.md`, and no other file.
+2. The checks do not start by themselves on a pull request the job opened. Somebody closes and
+   reopens it once. Missing or skipped checks never count as passed.
+3. The change log is read whole, and the security approval is added as the last line of the
+   description. The job removes that line when it writes the text again.
+4. When the four checks have passed on the latest commit, it is squashed like any other change. The
+   job then makes the tag and the release.
+
+So the title of every pull request is written as a line of the public change log. In the text of a
+merge no line begins like a title, `Release-As:` is not used, and `BREAKING CHANGE:` only when it is
+meant.
 
 ## Package updates
 
