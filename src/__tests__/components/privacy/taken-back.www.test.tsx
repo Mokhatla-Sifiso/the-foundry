@@ -76,7 +76,7 @@ const leaves = (): void => {
 const loads = async (): Promise<void> => {
   leaves();
   const container = document.createElement("div");
-  container.innerHTML = renderToString(page());
+  container.append(document.createRange().createContextualFragment(renderToString(page())));
   document.body.append(container);
   const { rerender } = render(page(), { container, hydrate: true });
   again = () => rerender(page());
