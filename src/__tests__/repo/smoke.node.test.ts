@@ -7,7 +7,13 @@ import path from "node:path";
 import { PRODUCTION_SITE_URL } from "@/lib/site-url";
 import nextConfig from "../../../next.config";
 
-type Answer = { status?: number; headers?: Record<string, string>; body?: string; cut?: true };
+type Answer = {
+  status?: number;
+  headers?: Record<string, string>;
+  body?: string;
+  cut?: true;
+  held?: true;
+};
 type Site = Record<string, Answer[]>;
 type Change = (answer: Answer) => Answer;
 
@@ -101,6 +107,7 @@ const server = createServer((request, response) => {
   const answers = site[request.url ?? ""] ?? [{ status: 404 }];
   const answer = answers.length > 1 ? answers.shift() : answers[0];
   if (!answer || answer.cut) request.socket.destroy();
+  else if (answer.held) response.writeHead(200, answer.headers).write(" ");
   else response.writeHead(answer.status ?? 200, answer.headers).end(answer.body ?? "");
 });
 
@@ -220,6 +227,13 @@ describe("smoke test after a deployment", () => {
   ])("fails at once, still asking each page once, when the commit %s", async (_, answer) => {
     const use = { ...sound(), "/api/version": [answer, version(COMMIT)] };
     await expect(smoke(use)).resolves.toMatchObject({ passed: false });
+    expect([...seen].sort()).toEqual(FOUR);
+  });
+
+  it("gives up after ten seconds on an answer that starts and never ends", async () => {
+    const { passed, output } = await smoke({ ...sound(), "/api/version": [{ held: true }] });
+    expect([passed, lines(output, "FAILED ")]).toEqual([false, [expect.any(String)]]);
+    expect(lines(output, "Try ")).toEqual([expect.stringMatching(/no answer within 10 seconds$/)]);
     expect([...seen].sort()).toEqual(FOUR);
   });
 
