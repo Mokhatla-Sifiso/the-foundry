@@ -118,6 +118,7 @@ Root:
 the-foundry/
 ├─ .github/workflows/ci.yml        GitHub Actions: type-check · lint · format · test · build
 ├─ .github/workflows/secret-scan.yml  called by ci.yml: reads the commits of a change for secrets
+├─ .github/scripts/smoke.mjs       reads the live site and fails if it is not as expected
 ├─ .github/dependabot.yml          Dependabot: proposes package updates once a week
 ├─ .env.example                    env template (values placeholder)
 ├─ .gitignore .nvmrc .prettierignore .prettierrc.json
@@ -623,6 +624,7 @@ Two hooks in `.githooks` repeat part of this on the machine once `core.hooksPath
 - **Env vars** on Vercel: `DATABASE_URL`, `DIRECT_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` (= the deployed origin), `RESEND_API_KEY`, `RESEND_FROM`, and optionally `NEXT_PUBLIC_SITE_URL` / `NEXT_PUBLIC_AUTH_URL`.
 - **DB provisioning**: `npx prisma migrate deploy`, then `npx prisma db seed` (seeds the founding admin).
 - **Custom domain (v1 launch)**, from `README.md`: buy + add the domain in Vercel → Domains; add the DNS records; set `NEXT_PUBLIC_SITE_URL` (+ matching `BETTER_AUTH_URL`) in Vercel env; update `RESEND_FROM` to a verified-domain sender; redeploy; verify `/sitemap.xml` and `/robots.txt` reference the new domain.
+- **Smoke test** (`.github/scripts/smoke.mjs`): reads the live site and fails if it is not as expected. It takes the commit that should be live from `EXPECTED_COMMIT` and sends only `GET`, with no cookie and ten seconds for each answer. `/api/version` must name that commit; while it names another one the script asks again after 30 seconds, three times at most. `/`, `/privacy` (no such page, so the gate answers) and `/legal/privacy` must answer 200, the first two with the gate's form and the third without it, each with a content policy, the nine headers of `next.config.ts` and one early request for the font `onest-latin`. When the gate is taken down, or one of these changes, the script changes in the same pull request. `--address http://127.0.0.1:<port>` points it at a local server; it refuses every other address.
 
 ---
 
