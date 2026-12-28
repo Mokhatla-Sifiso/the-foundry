@@ -71,7 +71,9 @@ jobs:
               echo "${label}: the tool gave no complete report and answered ${code}."
               exit 1
             fi
-            jq -r '.errors[] | "Scan error: \(.type | if type == "array" then .[0] else . end | @json), file \(.path | @json)"' "${report}"
+            jq -r '.errors[]
+              | ([(.type | arrays | .[1]), .spans] | map(arrays | .[] | objects | .start | objects | .line | numbers) | unique) as $lines
+              | "Scan error: \(.type | if type == "array" then .[0] else . end | @json), file \(.path | @json), lines \($lines | @json)"' "${report}"
             jq -r --arg label "${label}" '"\($label): files read \(.paths.scanned | length), error-level rules loaded \(.time.rules | length)."' "${report}"
             if [ "${code}" -ne 0 ] || ! jq -e '(.errors | length) == 0 and (.paths.scanned | length) > 0
               and (.time.rules | length) > 0' "${report}" > /dev/null; then
