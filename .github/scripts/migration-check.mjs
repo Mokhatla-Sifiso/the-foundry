@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -8,6 +9,11 @@ const MIGRATIONS = "prisma/migrations";
 const DATA = "prisma/made-up-data";
 const BASELINE = "0_init";
 const SERVER_DEADLINE_MS = 20_000;
+const TOOL_DEADLINE_MS = 15_000;
+const TOOL = path.resolve("node_modules/.bin/prisma");
+const COMPARE =
+  "migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code".split(" ");
+const AGREES = "No difference detected.";
 const NAME = /^\d{14}_\w+$/;
 const WITHOUT_THE_LINES = [BASELINE, "20261105120000_add_update_subscriber"];
 const OPENING = ["BEGIN", "SET LOCAL lock_timeout = '3s'"];
@@ -190,6 +196,7 @@ async function emptyDatabaseOn(port) {
     run: (text) => sql.unsafe(text),
     rows: async (text) => [...(await sql.unsafe(text))],
     end: () => sql.end(),
+    url: `postgres://postgres@127.0.0.1:${port}/${name}`,
   };
 }
 
@@ -290,15 +297,29 @@ async function oneAtATime(db, migrations, forLive) {
   return { shape, refused };
 }
 
+function compareWithSchema(url) {
+  const env = { PATH: process.env.PATH, CHECKPOINT_DISABLE: "1", DIRECT_URL: url };
+  const settings = { env, encoding: "utf8", timeout: TOOL_DEADLINE_MS };
+  const { status, stdout, stderr, error } = spawnSync(TOOL, COMPARE, settings);
+  if (status !== 0 || !stdout.includes(AGREES)) {
+    const said = oneLine(error?.message ?? `exit ${status} ${stdout}${stderr}`);
+    throw new Refused(`schema.prisma was not shown to agree with the migrations: ${said}`);
+  }
+  console.log(`schema.prisma and the migrations: ${AGREES}`);
+}
+
 async function check({ forLive, port }) {
   const migrations = find();
   const first = await emptyDatabase(port);
   const second = await emptyDatabase(port);
   try {
+    if (port) console.log((await first.rows("SELECT version()"))[0].version);
     const wanted = await straight(first, migrations);
     const { shape, refused } = await oneAtATime(second, migrations, forLive);
     const differs = differences(wanted, shape);
     if (differs.length) throw new Refused(`the structure differs with rows: ${differs.join(", ")}`);
+    if (port) compareWithSchema(second.url);
+    else console.log("schema.prisma was not compared with the migrations; that needs --server");
     return !refused;
   } finally {
     await first.end();

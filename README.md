@@ -16,7 +16,7 @@ The Vercel project is connected to this repository.
 `.github/workflows/ci.yml` runs on every pull request and on every push to `main`, with the Node.js
 version named in `.nvmrc`. The rule of the project is that a pull request is not merged until every
 check has passed on its latest commit. A rule on `main` enforces it: a change goes in through a pull
-request, with its four checks passed on a branch that is up to date, and `main` cannot be
+request, with the checks it names passed on a branch that is up to date, and `main` cannot be
 force-pushed or deleted. Each check fails when:
 
 - **Install** (`npm ci`): `package.json` and the lock file do not agree.
@@ -34,6 +34,11 @@ force-pushed or deleted. Each check fails when:
   ships with. Packages used only to build or test the site are not covered. It reads the
   advisories that `npm audit` knows of, so a passed audit does not mean that no weakness is known.
   An advisory published by others can fail its next run although nothing in the project has changed.
+- **Migration check** (`.github/scripts/migration-check.mjs`): on an empty PostgreSQL 17.12 made for
+  the run and thrown away after it, a database migration or its `down.sql` does not work, a
+  migration changes or removes what was there without an approval, or `prisma/schema.prisma` is not
+  shown to agree with the migrations. It uses made-up rows only and never the live database, whose
+  version is not known to be the same.
 - **Secret scan** (`.github/workflows/secret-scan.yml`, called by `ci.yml`): something that looks
   like a secret is found in the text files of the commits of the change. Before it reads them,
   every run proves that the scanner, with its built-in rules, catches a made-up key in the form of
