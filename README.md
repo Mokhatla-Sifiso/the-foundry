@@ -43,12 +43,18 @@ force-pushed or deleted. Each check fails when:
   like a secret is found in the text files of the commits of the change. Before it reads them,
   every run proves that the scanner, with its built-in rules, catches a made-up key in the form of
   a GitHub token; a run that cannot prove it is refused as well.
+- **Static analysis** (`.github/workflows/static-analysis.yml`, called by `ci.yml`): the code holds a
+  fault that one of the tool's error-level security rules names, or the reading is not complete.
+  Every run first proves that a seeded fault is found and that the same file without it passes.
 
 The secret scan reads the text files of the commits of a change and nothing older: it does not
 scan the history of the project. It does not read `package-lock.json`, `node_modules`, pictures,
 fonts, PDF and office files, any other file git treats as binary, commit messages or the text of
 pull requests. For a finding, the log names the rule, file, line and commit, and leaves out the
 value found in the file.
+
+Static analysis reads the code of the project as it stands in the change. It does not follow data
+from one file to another. For a finding, the log names the rule, file and line.
 
 GitHub's own secret scanning and push protection are also switched on for this repository.
 
