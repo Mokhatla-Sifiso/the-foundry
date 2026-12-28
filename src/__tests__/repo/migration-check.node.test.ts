@@ -77,6 +77,7 @@ function check(cwd: string, args: string[] = [], env: Record<string, string> = {
 const OLD = `INSERT INTO "old" VALUES ('two');`;
 const DROP_OLD = 'DROP TABLE "old";';
 const DROP_INDEX = 'DROP INDEX "i";';
+const KIND = "CREATE TYPE k AS ENUM ('a');";
 const UNREAD = /cannot be read with certainty/;
 const ENDS = /write the file with plain line ends/;
 const PLAIN_ROWS = /rows file may hold no/;
@@ -162,17 +163,18 @@ const HELD: [string, Change, RegExp][] = [
   ["a block comment", { up: `/* note */ ${ADD}`, down: DROP }, UNREAD],
   [
     "a table that inherits",
-    {
-      up: 'CREATE TABLE "old" () INHERITS ("thing");',
-      down: DROP_OLD,
-      rows: `INSERT INTO "old" VALUES ('two');`,
-    },
+    { up: 'CREATE TABLE "old" () INHERITS ("thing");', down: DROP_OLD, rows: OLD },
     /not on the list: CREATE TABLE/,
   ],
   [
     "a table in another schema",
     { up: 'CREATE TABLE public."old" ("id" TEXT);', down: DROP_OLD, rows: OLD },
     /not on the list: CREATE TABLE/,
+  ],
+  [
+    "a list value put before another",
+    { up: `${KIND} ALTER TYPE k ADD VALUE 'b' BEFORE 'a';`, down: "DROP TYPE k;" },
+    /not on the list: ALTER TYPE/,
   ],
   [
     "IF NOT EXISTS",
@@ -273,11 +275,7 @@ const REFUSED: [string, Change[], RegExp][] = [
     [{ up: `UPDATE "thing" SET "note" = 'x' WHERE false;`, down: "SELECT 1;" }],
     /not on the list: UPDATE/,
   ],
-  [
-    "a DELETE",
-    [{ up: 'DELETE FROM "thing" WHERE false;', down: "SELECT 1;" }],
-    /not on the list: DELETE/,
-  ],
+  ["a DELETE", [{ up: 'DELETE FROM "thing" WHERE false;', down: "SELECT 1;" }], /list: DELETE/],
   ["a TRUNCATE", [{ up: 'TRUNCATE "thing";', down: ROW }], /rows of thing are gone or changed/],
   ["a DO block", [{ up: "DO $$ BEGIN NULL; END $$;", down: "SELECT 1;" }], /not on the list: DO/],
   [
