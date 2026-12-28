@@ -5,6 +5,8 @@ build
 coverage
 test-results
 playwright-report
+.lighthouseci
+lighthouse-reports
 *.lock
 package-lock.json
 CHANGELOG.md

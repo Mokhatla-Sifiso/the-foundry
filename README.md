@@ -33,6 +33,8 @@ force-pushed or deleted. Each check fails when:
   page has no accessibility fault. The host's speed script is answered empty, and `e2e/serve.mjs`
   serves the build over https with a certificate made for the run. No form is sent and no setting
   is read: run `npm run build` first, and `npx playwright install` once.
+- **Page speed** (`npm run lighthouse`, after `npm run build`): a limit in `lighthouserc.cjs` for
+  the gate, the front page or the terms page is missed; the reports are kept with the run for 7 days.
 - **Pull request shape** (on pull requests only): the title is not a conventional one, or the pull
   request adds and removes more than 400 lines. The `package-lock.json` in the top folder is not
   counted, and the log names it.
