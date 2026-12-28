@@ -619,6 +619,8 @@ A `production-audit` job ("Dependency audit") runs `.github/scripts/production-a
 
 Two hooks in `.githooks` repeat part of this on the machine once `core.hooksPath` points there (see the readme below). `commit-msg` reads the same title rule as the `pull-request-shape` job, from `.github/scripts/title-rule.mjs`. `pre-push` reads that rule again for every commit no remote holds yet, then runs the type check and the tests on the checked-out commit only, without the variables that `.env.example` names, and only when the pushed commit is that one and the folder matches it.
 
+`node .github/scripts/migration-check.mjs` applies every migration in `prisma/migrations` to an empty PostgreSQL inside its own process (`@electric-sql/pglite`), first straight through and then one at a time over the made-up rows in `prisma/made-up-data`. After each one it runs the `down.sql`, and the structure and the rows must be what they were; then it applies the migration again. It fails on a folder that is a symbolic link or is not named as a migration, on a missing file, on a statement that fails, on a table without a made-up row, and when the two ways end differently. It reads no settings file and no database address.
+
 ---
 
 ## 24. Deployment (Vercel)
@@ -731,6 +733,9 @@ The version is the one at the time of copying: a release changes it in the file 
     "@neondatabase/serverless": "^1.1.0",
     "@prisma/adapter-neon": "^7.8.0",
     "@prisma/client": "^7.8.0",
+    "@upstash/ratelimit": "^2.0.8",
+    "@upstash/redis": "^1.38.0",
+    "@vercel/speed-insights": "^2.0.0",
     "better-auth": "1.7.30",
     "framer-motion": "^12.40.0",
     "lenis": "^1.3.23",
@@ -742,6 +747,7 @@ The version is the one at the time of copying: a release changes it in the file 
     "simple-icons": "^16.24.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.4.1",
     "@tailwindcss/postcss": "^4",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/jest-dom": "^6.9.1",
