@@ -34,6 +34,11 @@ force-pushed or deleted. Each check fails when:
   ships with. Packages used only to build or test the site are not covered. It reads the
   advisories that `npm audit` knows of, so a passed audit does not mean that no weakness is known.
   An advisory published by others can fail its next run although nothing in the project has changed.
+- **Migration check** (`.github/scripts/migration-check.mjs`): on an empty PostgreSQL 17.12 made for
+  the run and thrown away after it, a database migration or its `down.sql` does not work, a
+  migration changes or removes what was there without an approval, or `prisma/schema.prisma` is not
+  shown to agree with the migrations. It uses made-up rows only and never the live database, whose
+  version is not known to be the same.
 - **Secret scan** (`.github/workflows/secret-scan.yml`, called by `ci.yml`): something that looks
   like a secret is found in the text files of the commits of the change. Before it reads them,
   every run proves that the scanner, with its built-in rules, catches a made-up key in the form of
@@ -126,8 +131,8 @@ To make a release:
    reopens it once. Missing or skipped checks never count as passed.
 3. The change log is read whole, and the security approval is added as the last line of the
    description. The job removes that line when it writes the text again.
-4. When the four checks have passed on the latest commit, it is squashed like any other change. The
-   job then makes the tag and the release.
+4. When every check has passed on the latest commit, it is squashed like any other change. The job
+   then makes the tag and the release.
 
 So the title of every pull request is written as a line of the public change log. In the text of a
 merge no line begins like a title, `Release-As:` is not used, and `BREAKING CHANGE:` only when it is

@@ -1,11 +1,19 @@
-import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
+import postgres from "postgres";
 
 const MIGRATIONS = "prisma/migrations";
 const DATA = "prisma/made-up-data";
 const BASELINE = "0_init";
+const SERVER_DEADLINE_MS = 20_000;
+const TOOL_DEADLINE_MS = 60_000;
+const TOOL = path.resolve("node_modules/.bin/prisma");
+const COMPARE =
+  "migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code".split(" ");
+const AGREES = "No difference detected.";
 const NAME = /^\d{14}_\w+$/;
 const WITHOUT_THE_LINES = [BASELINE, "20261105120000_add_update_subscriber"];
 const OPENING = ["BEGIN", "SET LOCAL lock_timeout = '3s'"];
@@ -172,7 +180,28 @@ function find() {
   });
 }
 
-async function emptyDatabase() {
+function connect(port, database) {
+  const password = () => "";
+  const fixed = { host: "127.0.0.1", port, user: "postgres", password, database };
+  return postgres({ ...fixed, ssl: false, max: 1, connect_timeout: 10, onnotice: () => {} });
+}
+
+async function emptyDatabaseOn(port) {
+  const name = `migration_check_${randomBytes(8).toString("hex")}`;
+  const first = connect(port, "postgres");
+  await first.unsafe(`CREATE DATABASE ${name}`);
+  await first.end();
+  const sql = connect(port, name);
+  return {
+    run: (text) => sql.unsafe(text),
+    rows: async (text) => [...(await sql.unsafe(text))],
+    end: () => sql.end(),
+    url: `postgres://postgres@127.0.0.1:${port}/${name}`,
+  };
+}
+
+async function emptyDatabase(port) {
+  if (port) return emptyDatabaseOn(port);
   const database = new PGlite();
   return {
     run: (sql) => database.exec(sql),
@@ -268,15 +297,30 @@ async function oneAtATime(db, migrations, forLive) {
   return { shape, refused };
 }
 
-async function check(forLive) {
+function compareWithSchema(url) {
+  const env = { PATH: process.env.PATH, CHECKPOINT_DISABLE: "1", DIRECT_URL: url };
+  const settings = { env, encoding: "utf8", timeout: TOOL_DEADLINE_MS };
+  const { status, stdout, stderr, error } = spawnSync(TOOL, COMPARE, settings);
+  if (status !== 0 || !stdout.includes(AGREES)) {
+    const said = oneLine(error?.message ?? `exit ${status} ${stdout}${stderr}`);
+    throw new Refused(`schema.prisma was not shown to agree with the migrations: ${said}`);
+  }
+  console.log(`schema.prisma and the migrations: ${AGREES}`);
+}
+
+async function check({ forLive, port, deadline }) {
   const migrations = find();
-  const first = await emptyDatabase();
-  const second = await emptyDatabase();
+  const first = await emptyDatabase(port);
+  const second = await emptyDatabase(port);
   try {
+    if (port) console.log((await first.rows("SELECT version()"))[0].version);
     const wanted = await straight(first, migrations);
     const { shape, refused } = await oneAtATime(second, migrations, forLive);
     const differs = differences(wanted, shape);
     if (differs.length) throw new Refused(`the structure differs with rows: ${differs.join(", ")}`);
+    clearTimeout(deadline);
+    if (port) compareWithSchema(second.url);
+    else console.log("schema.prisma was not compared with the migrations; that needs --server");
     return !refused;
   } finally {
     await first.end();
@@ -284,13 +328,37 @@ async function check(forLive) {
   }
 }
 
-const args = process.argv.slice(2);
-if (args.some((arg) => arg !== "--for-live")) {
-  console.error("Use: node .github/scripts/migration-check.mjs [--for-live]");
+function options(args) {
+  const found = { forLive: false, port: 0 };
+  for (let at = 0; at < args.length; at += 1) {
+    if (args[at] === "--for-live") {
+      found.forLive = true;
+      continue;
+    }
+    const address = /^127\.0\.0\.1:([1-9]\d{0,4})$/.exec(args[at + 1] ?? "");
+    if (args[at] !== "--server" || !address || Number(address[1]) > 65535) return null;
+    found.port = Number(address[1]);
+    at += 1;
+  }
+  return found;
+}
+
+const given = options(process.argv.slice(2));
+if (!given) {
+  console.error("Use: migration-check.mjs [--for-live] [--server 127.0.0.1:<port>]");
   process.exitCode = 2;
 } else {
+  for (const name of Object.keys(process.env)) {
+    if (name.startsWith("PG")) delete process.env[name];
+  }
+  if (given.port) {
+    given.deadline = setTimeout(() => {
+      console.error("the check on the server did not finish within 20 seconds");
+      process.exit(1);
+    }, SERVER_DEADLINE_MS).unref();
+  }
   try {
-    const passed = await check(args.length > 0);
+    const passed = await check(given);
     process.exitCode = passed ? 0 : 1;
   } catch (error) {
     console.error(error instanceof Refused ? error.message : error);

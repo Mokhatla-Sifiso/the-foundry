@@ -610,7 +610,7 @@ Enterprise-grade consent + data-subject rights, tuned for GDPR / CCPA / POPIA.
 
 ## 23. CI/CD (`.github/workflows/ci.yml`)
 
-On every push to `main` and on every pull request, whatever its target, four jobs run, and on a pull request a fifth (below). The `ci` job (Ubuntu, the Node version in `.nvmrc`, npm cache, 10-min timeout) runs, in order: `npm ci` → `npx tsc --noEmit` → `npm run lint` → `npm run format:check` → `npm run test:coverage` (enforces the lib/hooks gates) → `npm run build`. The `secret-scan` job calls `.github/workflows/secret-scan.yml` and the `static-analysis` job `.github/workflows/static-analysis.yml`. A newer run cancels an older one on the same pull request; a run on `main` is never cancelled by a newer one. Every action in the three files is fixed to a full commit with a version label, each checkout step leaves no token behind, and the three workflows have `permissions: contents: read`.
+On every push to `main` and on every pull request, whatever its target, five jobs run, and on a pull request a sixth (below). The `ci` job (Ubuntu, the Node version in `.nvmrc`, npm cache, 10-min timeout) runs, in order: `npm ci` → `npx tsc --noEmit` → `npm run lint` → `npm run format:check` → `npm run test:coverage` (enforces the lib/hooks gates) → `npm run build`. The `secret-scan` job calls `.github/workflows/secret-scan.yml` and the `static-analysis` job `.github/workflows/static-analysis.yml`. A newer run cancels an older one on the same pull request; a run on `main` is never cancelled by a newer one. Every action in the three files is fixed to a full commit with a version label, each checkout step leaves no token behind, and the three workflows have `permissions: contents: read`.
 
 The secret scan reads the text files of each change, in its commits and only those: a pull request from its base to its head, a push to `main` from the commit before it to the new one. It prints how many commits it reads and fails on none, on a finding, and on a scan that does not finish. It fetches gitleaks 8.30.1 on the runner and checks it against a fixed checksum before unpacking. It runs with the scanner's built-in rules only: a `.gitleaks.toml`, a `.gitleaksignore` or a `.gitattributes` anywhere in the repository, or the variables `GITLEAKS_CONFIG` and `GITLEAKS_CONFIG_TOML`, fail the job, because each could hide a line from the scan. Before it reads the change, each run proves on a throwaway repository that the scanner, with those rules, catches a made-up key in the form of a GitHub token: in the last commit, in an earlier commit taken out again, typed in while making a merge commit, and in that repository's whole history, while the same history without the key passes. The made-up key is joined from two halves while the job runs, so no file holds it whole. For a finding, the log names the rule, file, line and commit, and leaves out the value found in the file; a key placed in the name of a file would show. Not read for secrets: the paths the built-in list skips (among them `package-lock.json`, `node_modules`, pictures, fonts, PDF and office files), any other file git treats as binary, commit messages and the text of pull requests. The history of the project as a whole is not scanned by this job.
 
@@ -623,6 +623,8 @@ A `production-audit` job ("Dependency audit") runs `.github/scripts/production-a
 Two hooks in `.githooks` repeat part of this on the machine once `core.hooksPath` points there (see the readme below). `commit-msg` reads the same title rule as the `pull-request-shape` job, from `.github/scripts/title-rule.mjs`. `pre-push` reads that rule again for every commit no remote holds yet, then runs the type check and the tests on the checked-out commit only, without the variables that `.env.example` names, and only when the pushed commit is that one and the folder matches it.
 
 `node .github/scripts/migration-check.mjs` applies every migration in `prisma/migrations` to an empty PostgreSQL inside its own process (`@electric-sql/pglite`), first straight through and then one at a time over the made-up rows in `prisma/made-up-data`. After each one it runs the `down.sql`, and the structure and the rows must be what they were; then it applies the migration again. It fails on a folder that is a symbolic link or is not named as a migration, on a missing file, on a statement that fails, on a table without a made-up row, and when the two ways end differently. A migration after the first two, and its `down.sql`, begins with `BEGIN;` and `SET LOCAL lock_timeout = '3s';` and ends with `COMMIT;`. Only listed forms pass by themselves: a new list type, table or plain index, a new list value, a new column, a foreign key of a new table. Anything else, and anything that removes or changes what was there or that present rows could break, is held until `architect-approval.txt` beside it names the SHA-256 of that `migration.sql`; the log then says "approved" and why. `--for-live` ignores every approval. It reads no settings file and no database address.
+
+With `--server 127.0.0.1:<port>` the same steps run on a full PostgreSQL on this machine, in two new databases it makes there; no other address is taken, and the steps must finish within 20 seconds and the comparison within 60. It prints the server's version. When the steps have passed, the database tool compares `prisma/schema.prisma` with the database the migrations made (`prisma migrate diff`). That passes only with exit 0 and the words "No difference detected."; the tool is given `PATH`, that database's address and `CHECKPOINT_DISABLE`, and nothing else of the caller. Without `--server` the script says that this was not compared. The `migration-check` job ("Migration check") runs it so on both events, without a condition or a path filter. Its server is the official `postgres` image from Docker Hub, version 17.12, fixed by digest, made for the run with no password and thrown away with it. The job has read permission only, no secret and no real address. If Docker Hub does not answer, the job fails. The version of the live server is not known to be the same.
 
 ---
 
@@ -765,6 +767,7 @@ The version is the one at the time of copying: a release changes it in the file 
     "eslint-config-next": "16.5.3",
     "jest": "^30.4.2",
     "jest-environment-jsdom": "^30.4.1",
+    "postgres": "3.4.7",
     "prettier": "^3.8.4",
     "prisma": "^7.8.0",
     "tailwindcss": "^4",
@@ -1208,6 +1211,42 @@ jobs:
 
       - name: Audit the production packages
         run: node .github/scripts/production-audit.mjs
+
+  migration-check:
+    name: Migration check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:17.12@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - "5432:5432"
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check the migrations on a full PostgreSQL
+        run: node .github/scripts/migration-check.mjs --server 127.0.0.1:5432
 ```
 
 ### `.github/workflows/secret-scan.yml`
@@ -1632,6 +1671,11 @@ force-pushed or deleted. Each check fails when:
   ships with. Packages used only to build or test the site are not covered. It reads the
   advisories that `npm audit` knows of, so a passed audit does not mean that no weakness is known.
   An advisory published by others can fail its next run although nothing in the project has changed.
+- **Migration check** (`.github/scripts/migration-check.mjs`): on an empty PostgreSQL 17.12 made for
+  the run and thrown away after it, a database migration or its `down.sql` does not work, a
+  migration changes or removes what was there without an approval, or `prisma/schema.prisma` is not
+  shown to agree with the migrations. It uses made-up rows only and never the live database, whose
+  version is not known to be the same.
 - **Secret scan** (`.github/workflows/secret-scan.yml`, called by `ci.yml`): something that looks
   like a secret is found in the text files of the commits of the change. Before it reads them,
   every run proves that the scanner, with its built-in rules, catches a made-up key in the form of
@@ -1724,8 +1768,8 @@ To make a release:
    reopens it once. Missing or skipped checks never count as passed.
 3. The change log is read whole, and the security approval is added as the last line of the
    description. The job removes that line when it writes the text again.
-4. When the four checks have passed on the latest commit, it is squashed like any other change. The
-   job then makes the tag and the release.
+4. When every check has passed on the latest commit, it is squashed like any other change. The job
+   then makes the tag and the release.
 
 So the title of every pull request is written as a line of the public change log. In the text of a
 merge no line begins like a title, `Release-As:` is not used, and `BREAKING CHANGE:` only when it is

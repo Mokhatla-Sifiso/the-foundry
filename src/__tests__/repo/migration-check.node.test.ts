@@ -1,6 +1,6 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -205,6 +205,23 @@ const HELD: [string, Change, RegExp][] = [
   ],
 ];
 
+const EVERY_FORM: Change = {
+  up: `CREATE TYPE "kind" AS ENUM ('a', 'b');
+    CREATE TABLE "old" ("id" TEXT PRIMARY KEY);
+    CREATE UNIQUE INDEX "once" ON "old"("id" DESC);
+    create index "i" on "thing" ("note" ASC, "id");
+    ALTER TABLE "thing" ADD COLUMN "a" VARCHAR(9) NOT NULL DEFAULT 'x, y',
+      ADD COLUMN "b" DECIMAL(10, 2) DEFAULT -1.5, ADD COLUMN "c" BOOLEAN NOT NULL DEFAULT false,
+      ADD COLUMN "d" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, ADD COLUMN "e" TEXT[],
+      ADD COLUMN "f" "kind";
+    ALTER TYPE "kind" ADD VALUE 'c';
+    ALTER TABLE "old" ADD CONSTRAINT "of" FOREIGN KEY ("id") REFERENCES "thing"("id") ON DELETE SET NULL ON UPDATE CASCADE;`,
+  down: `${DROP_INDEX} ${DROP_OLD}
+    ALTER TABLE "thing" DROP "a", DROP "b", DROP "c", DROP "d", DROP "e", DROP "f";
+    DROP TYPE "kind";`,
+  rows: `insert into "old" ("id") values ('one'); INSERT INTO "thing" VALUES ('2', 'a, (b); c'), ('3', NULL);`,
+};
+
 const REFUSED: [string, Change[], RegExp][] = [
   ["a broken migration", [{ up: `${ADD} SELECT nothing;`, down: DROP }], /nothing of it stayed/],
   ["a down file that is wrong", [{ up: ADD, down: "SELECT 1;" }], /restore column thing\.a/],
@@ -334,6 +351,12 @@ describe("the migration check", () => {
     expect(code).toBe(1);
   });
 
+  it("passes each form on the list", async () => {
+    const { code, out } = await check(made([EVERY_FORM]), ["--for-live"]);
+    expect(out).toMatch(/20270101000000_change: passed/);
+    expect(code).toBe(0);
+  });
+
   it("says what was approved, and does not say passed", async () => {
     const dir = made([{ up: LOSE, down: BACK, approved: approval(LOSE) }]);
     const { code, out } = await check(dir);
@@ -384,6 +407,7 @@ describe("the migration check", () => {
     const { code, out } = await check(folder());
     expect(out).toMatch(/: passed/);
     expect(out).not.toMatch(/: (?!passed)/);
+    expect(out).toMatch(/schema\.prisma was not compared with the migrations; that needs --server/);
     expect(code).toBe(0);
   });
 
@@ -405,8 +429,10 @@ describe("the database the migration check works on", () => {
 
   beforeAll(async () => {
     server = createServer((socket) => {
-      calls.push("connected");
-      socket.destroy();
+      socket.once("data", (first) => {
+        calls.push(first.toString());
+        socket.destroy();
+      });
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     port = (server.address() as AddressInfo).port;
@@ -424,14 +450,33 @@ describe("the database the migration check works on", () => {
       PGUSER: "someone",
       PGPASSWORD: "secret",
       PGDATABASE: "live",
+      PGAPPNAME: "someone",
     };
   };
 
-  it("refuses an argument it does not know", async () => {
-    const { code, out } = await check(made([]), [`postgres://127.0.0.1:${port}/live`], live());
+  it.each([
+    ["--anything"],
+    ["--server"],
+    ["--server", "localhost:5432"],
+    ["--server", "10.0.0.1:5432"],
+    ["--server", "127.0.0.1"],
+    ["--server", "127.0.0.1:99999"],
+    ["--server", "secret@127.0.0.1:5432"],
+    ["--server", "postgres://postgres@127.0.0.1:5432/live"],
+  ])("refuses to start with %s %s", async (...args) => {
+    const { code, out } = await check(made([]), args, live());
     expect(out).toMatch(/Use: /);
     expect(code).toBe(2);
     expect(calls).toEqual([]);
+  });
+
+  it("asks a given server with its own user and database only, and fails without it", async () => {
+    const { code, out } = await check(made([]), ["--server", `127.0.0.1:${port}`], live());
+    expect(out).toMatch(/the check on the server did not finish within 20 seconds/);
+    expect(code).toBe(1);
+    expect(new Set(calls).size).toBe(1);
+    expect(calls[0]).toContain("user\0postgres\0database\0postgres\0");
+    expect(calls[0]).not.toMatch(/someone|secret|live/);
   });
 
   it("never calls the address that the settings name", async () => {
@@ -444,5 +489,103 @@ describe("the database the migration check works on", () => {
     const { code } = await check(dir, [], live());
     expect(code).toBe(0);
     expect(calls).toEqual([]);
+  });
+});
+
+const STAND_IN = `
+const { createServer } = require("node:net");
+const { PGlite } = require("@electric-sql/pglite");
+const databases = new Map();
+createServer((socket) => {
+  let database;
+  let held = Buffer.alloc(0);
+  let turn = Promise.resolve();
+  const answer = async (message) => socket.write(await (await database).execProtocolRaw(message));
+  socket.on("error", () => {});
+  socket.on("data", (data) => {
+    held = Buffer.concat([held, data]);
+    for (;;) {
+      const at = database ? 1 : 0;
+      if (held.length < at + 4 || held.length < at + held.readInt32BE(at)) return;
+      const message = held.subarray(0, at + held.readInt32BE(at));
+      held = held.subarray(message.length);
+      if (!database && message.readInt32BE(4) === 80877103) {
+        socket.write("N");
+        continue;
+      }
+      if (!database) {
+        const words = message.subarray(8).toString().split("\\0");
+        const name = words[words.indexOf("database") + 1];
+        if (!databases.has(name)) databases.set(name, PGlite.create());
+        database = databases.get(name);
+      } else if (message[0] === 88) return socket.end();
+      turn = turn.then(() => answer(message));
+    }
+  });
+}).listen(0, "127.0.0.1", function () {
+  console.log(this.address().port);
+});`;
+
+describe("the comparison of schema.prisma with the migrations", () => {
+  const WORDS = "No difference detected.";
+  let standIn: ChildProcess;
+  let server = "";
+
+  beforeAll(async () => {
+    standIn = spawn(process.execPath, ["-e", STAND_IN], { stdio: ["ignore", "pipe", "inherit"] });
+    const port = await new Promise<string>((resolve) =>
+      standIn.stdout?.once("data", (text) => resolve(String(text).trim())),
+    );
+    server = `127.0.0.1:${port}`;
+  });
+  afterAll(() => standIn.kill());
+
+  const withTool = (words: string, code: number): string => {
+    const dir = made([{ up: ADD, down: DROP }]);
+    const bin = path.join(dir, "node_modules/.bin");
+    mkdirSync(bin, { recursive: true });
+    const tool = `#!/usr/bin/env node
+const seen = Object.entries(process.env).filter(([name]) => !name.startsWith("__"));
+const note = JSON.stringify([process.argv.slice(2).join(" "), Object.fromEntries(seen)]);
+require("node:fs").writeFileSync("seen.json", note);
+console.log(${JSON.stringify(words)});
+process.exitCode = ${code};
+`;
+    writeFileSync(path.join(bin, "prisma"), tool, { mode: 0o755 });
+    return dir;
+  };
+
+  it("passes when the tool finds no difference, and names the server's version", async () => {
+    const dir = withTool(WORDS, 0);
+    const live = "postgres://someone:secret@10.0.0.1:5432/live";
+    const env = { DATABASE_URL: live, DIRECT_URL: live, RESEND_API_KEY: "secret" };
+    const { code, out } = await check(dir, ["--server", server], env);
+    expect(out).toMatch(/^PostgreSQL \d+\.\d+/);
+    expect(out).toMatch(/_change: passed\nschema\.prisma and the migrations: No difference/);
+    expect(code).toBe(0);
+    const [asked, given] = JSON.parse(readFileSync(path.join(dir, "seen.json"), "utf8"));
+    expect(asked).toBe(
+      "migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code",
+    );
+    expect(given).toEqual({
+      PATH: process.env.PATH,
+      CHECKPOINT_DISABLE: "1",
+      DIRECT_URL: expect.stringMatching(
+        new RegExp(`^postgres://postgres@${server}/migration_check_[0-9a-f]{16}$`),
+      ),
+    });
+  });
+
+  it.each([
+    ["finds a difference", () => withTool("[+] Added column note", 2), /exit 2 .*Added column/],
+    ["ends with 2 and the words", () => withTool(WORDS, 2), /exit 2 /],
+    ["ends with 0 without the words", () => withTool("", 0), /exit 0 /],
+    ["cannot start", () => made([{ up: ADD, down: DROP }]), /ENOENT/],
+  ])("fails when the tool %s", async (_what, folder, reason) => {
+    const { code, out } = await check(folder(), ["--server", server]);
+    expect(out).toMatch(/_change: passed/);
+    expect(out).toMatch(/schema\.prisma was not shown to agree with the migrations/);
+    expect(out).toMatch(reason);
+    expect(code).toBe(1);
   });
 });
