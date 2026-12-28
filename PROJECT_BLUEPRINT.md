@@ -513,7 +513,7 @@ Flow:
 - **`screen` (POST)**: requires session (`getSessionContext`); if a `recruiterProfile` exists, set `decision:"approve"`, `reason` = admin → "Admin allowlist." else "Verified via work email and domain.", `verifiedAt:now`; return `{ account }`.
 - **`session` (GET)**: `getSessionContext()`; `{ account: null }` if none, else `{ account: fetchAccount(userId) }`.
 - **`signout` (POST)**: `auth.api.signOut({ headers })` → `{ok:true}`.
-- **`account` (DELETE)**: DSAR erasure. Requires session; **admins are refused** (must be removed from the whitelist first, 403); otherwise `signOut` then `db.user.delete` (cascades sessions/accounts/profile/consent logs) → `{ok:true}`.
+- **`account` (DELETE)**: DSAR erasure. Requires session; **admins are refused** (must be removed from the whitelist first, 403); otherwise `deleteAccount` (`src/lib/auth/delete-account.ts`) deletes the access requests sent with the account's email, its waiting sign-in code and the account (cascades sessions/accounts/profile/consent logs) in one transaction, then `signOut` → `{ok:true}`. After a failure it asks what still stands: 500 with `state` `standing` (nothing was deleted) or `unknown`.
 - **`data` (GET)**: DSAR export. Requires session; builds a JSON `snapshot` (`exportedAt`, `policyVersions`, `identity`, `consent` incl. the full `consentLogs`, `profile`, `sessions`) and returns it as a **downloadable attachment** (`Content-Disposition: attachment; filename="my-data-<id>.json"`, `Cache-Control:no-store`).
 
 ### 17.5 Admin whitelist (`app/api/admin/whitelist/route.ts`, `lib/auth/admin.ts`)
