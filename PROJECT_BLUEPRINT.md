@@ -615,6 +615,8 @@ A `production-audit` job ("Dependency audit") runs `.github/scripts/production-a
 
 Two hooks in `.githooks` repeat part of this on the machine once `core.hooksPath` points there (see the readme below). `commit-msg` reads the same title rule as the `pull-request-shape` job, from `.github/scripts/title-rule.mjs`. `pre-push` reads that rule again for every commit no remote holds yet, then runs the type check and the tests on the checked-out commit only, without the variables that `.env.example` names, and only when the pushed commit is that one and the folder matches it.
 
+`node .github/scripts/migration-check.mjs` applies every migration in `prisma/migrations` to an empty PostgreSQL inside its own process (`@electric-sql/pglite`), first straight through and then one at a time over the made-up rows in `prisma/made-up-data`. After each one it runs the `down.sql`, and the structure and the rows must be what they were; then it applies the migration again. It fails on a folder that is a symbolic link or is not named as a migration, on a missing file, on a statement that fails, on a table without a made-up row, and when the two ways end differently. It reads no settings file and no database address.
+
 ---
 
 ## 24. Deployment (Vercel)
