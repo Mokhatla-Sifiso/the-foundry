@@ -4,7 +4,7 @@ import { DATA_CONTROLLER, PRIVACY_POLICY_VERSION } from "@/lib/privacy/policy";
 const SINCE = "27 December 2026";
 const ASKED = "27 December 2026";
 const ENTERED = "27 December 2026";
-const UPDATED = "27 December 2026";
+const UPDATED = "28 December 2026";
 export const metadata: Metadata = {
   title: "Privacy Policy",
   description: "How Mzwakhe Mokhatla handles personal data on this site.",
@@ -209,7 +209,8 @@ export default function PrivacyPage(): React.ReactElement {
         </li>
         <li>
           <strong>Withdraw consent</strong>, reopen the cookie banner at any time with &ldquo;Cookie
-          preferences&rdquo; at the bottom of any page.
+          preferences&rdquo; at the bottom of any page. If you change your answer to no,
+          Google&apos;s cookies are removed from this browser and counting stops in every open tab.
         </li>
         <li>
           <strong>Object / restrict</strong>, email me and I&apos;ll comply within 30 days (usually

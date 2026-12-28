@@ -4,7 +4,6 @@ import {
   gaPageView,
   isGaConfigured,
   isValidGaId,
-  setGaDisabled,
 } from "@/lib/analytics/ga";
 
 describe("isValidGaId", () => {
@@ -60,18 +59,6 @@ describe("gaPageView", () => {
     const page = { page_path: "/about", page_location: "http://localhost/about" };
     expect(window.gtag).toHaveBeenCalledWith("event", "page_view", expect.objectContaining(page));
     expect(JSON.stringify((window.gtag as jest.Mock).mock.calls)).not.toMatch(/x[1-4]/);
-  });
-});
-
-describe("setGaDisabled", () => {
-  it("toggles the gtag opt-out flag for the given id", () => {
-    setGaDisabled(true, "G-OPTOUT99");
-    expect((window as unknown as Record<string, boolean>)["ga-disable-G-OPTOUT99"]).toBe(true);
-    setGaDisabled(false, "G-OPTOUT99");
-    expect((window as unknown as Record<string, boolean>)["ga-disable-G-OPTOUT99"]).toBe(false);
-  });
-  it("no-ops for an empty id", () => {
-    expect(() => setGaDisabled(true, "")).not.toThrow();
   });
 });
 

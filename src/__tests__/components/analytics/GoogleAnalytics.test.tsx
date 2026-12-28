@@ -1,9 +1,9 @@
 import { act, render } from "@testing-library/react";
-import type { ConsentRecord } from "@/lib/privacy/consent";
+import { parseConsent, serializeConsent, type ConsentRecord } from "@/lib/privacy/consent";
 
 const mockUseConsent = jest.fn();
 const gaPageViewSpy = jest.fn();
-const setGaDisabledSpy = jest.fn();
+const beginGaSpy = jest.fn();
 const clearGaCookiesSpy = jest.fn();
 let mockPathname = "/";
 
@@ -21,14 +21,16 @@ jest.mock("@/lib/analytics/ga", () => ({
   GA_MEASUREMENT_ID: "G-TEST12345",
   isGaConfigured: () => true,
   gaPageView: (path: string) => gaPageViewSpy(path),
-  setGaDisabled: (v: boolean) => setGaDisabledSpy(v),
+  beginGa: () => beginGaSpy(),
   clearGaCookies: () => clearGaCookiesSpy(),
 }));
 
 import { GoogleAnalytics } from "@/components/analytics/GoogleAnalytics";
 
-function record(analytics: boolean): ConsentRecord {
-  return { v: "1", ts: 0, choices: { necessary: true, functional: false, analytics } };
+function record(analytics: boolean): ConsentRecord | null {
+  const raw = serializeConsent({ necessary: true, functional: false, analytics });
+  document.cookie = `consent=${raw}; Path=/`;
+  return parseConsent(raw);
 }
 
 describe("GoogleAnalytics", () => {
@@ -61,12 +63,13 @@ describe("GoogleAnalytics", () => {
     expect(getByTestId("ga-init").textContent).toContain("gtag('config','G-TEST12345'");
   });
 
-  it("disables GA and clears its cookies when consent is withdrawn", () => {
+  it("begins with the consent, and clears its cookies when that is withdrawn", () => {
     mockUseConsent.mockReturnValue({ record: record(true) });
     const { rerender } = render(<GoogleAnalytics />);
+    expect(beginGaSpy).toHaveBeenCalled();
+    expect(clearGaCookiesSpy).not.toHaveBeenCalled();
     mockUseConsent.mockReturnValue({ record: record(false) });
     rerender(<GoogleAnalytics />);
-    expect(setGaDisabledSpy).toHaveBeenCalledWith(true);
     expect(clearGaCookiesSpy).toHaveBeenCalled();
   });
 
@@ -91,7 +94,7 @@ describe("GoogleAnalytics", () => {
       const started = [path, "/", "/legal/cookies", path, "/"].map((next) => go(next, true));
       expect(started).toEqual([false, false, false, false, false]);
       expect(gaPageViewSpy).not.toHaveBeenCalled();
-      expect(setGaDisabledSpy).not.toHaveBeenCalledWith(true);
+      expect(beginGaSpy).not.toHaveBeenCalled();
       expect(clearGaCookiesSpy).not.toHaveBeenCalled();
     });
 
@@ -104,9 +107,9 @@ describe("GoogleAnalytics", () => {
     it.each([path, "/"])("clears its cookies when consent is taken back there, on %s", (at) => {
       const go = visit(path, true);
       go(at, true);
+      expect(clearGaCookiesSpy).not.toHaveBeenCalled();
       expect(go(at, false)).toBe(false);
-      expect(setGaDisabledSpy).toHaveBeenLastCalledWith(true);
-      expect(clearGaCookiesSpy).toHaveBeenCalledTimes(1);
+      expect(clearGaCookiesSpy).toHaveBeenCalled();
     });
 
     it("stays out of that page alone in a document that began elsewhere", () => {
@@ -117,7 +120,6 @@ describe("GoogleAnalytics", () => {
         true,
       ]);
       expect(gaPageViewSpy.mock.calls).toEqual([["/legal/terms"]]);
-      expect(setGaDisabledSpy).not.toHaveBeenCalledWith(true);
       expect(clearGaCookiesSpy).not.toHaveBeenCalled();
     });
   });

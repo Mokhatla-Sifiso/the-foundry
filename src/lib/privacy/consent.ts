@@ -51,6 +51,11 @@ export function serializeConsent(choices: ConsentChoices): string {
   };
   return encodeURIComponent(JSON.stringify(record));
 }
+export function savedAnswer(): string | null {
+  if (typeof document === "undefined") return null;
+  const match = document.cookie.match(new RegExp(`(?:^|; )${CONSENT_COOKIE}=([^;]*)`));
+  return match ? match[1] : null;
+}
 export function isGranted(record: ConsentRecord | null, category: CookieCategory): boolean {
   if (category === "necessary") return true;
   if (!record) return false;

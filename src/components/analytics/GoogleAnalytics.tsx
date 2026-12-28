@@ -3,14 +3,15 @@ import Script from "next/script";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useConsent } from "@/components/privacy/ConsentProvider";
-import { isGranted } from "@/lib/privacy/consent";
+import { isGranted, savedAnswer } from "@/lib/privacy/consent";
 import {
   GA_MEASUREMENT_ID,
+  analyticsAllowed,
+  beginGa,
   clearGaCookies,
   gaPage,
   gaPageView,
   isGaConfigured,
-  setGaDisabled,
 } from "@/lib/analytics/ga";
 
 const PAGES_WITHOUT = new Set(["/updates/confirm", "/updates/unsubscribe"]);
@@ -23,23 +24,16 @@ export function GoogleAnalytics({ nonce }: GoogleAnalyticsProps): React.ReactEle
   const granted = isGaConfigured() && isGranted(record, "analytics");
   const [beganWithout] = useState(() => PAGES_WITHOUT.has(pathname));
   const active = granted && !beganWithout && !PAGES_WITHOUT.has(pathname);
-  const everGranted = useRef(false);
   const firstView = useRef(true);
   const pathSeen = useRef(pathname);
 
   useEffect(() => {
-    if (granted) {
-      everGranted.current = true;
-      setGaDisabled(false);
-      return;
-    }
-    if (everGranted.current) {
-      everGranted.current = false;
-      firstView.current = true;
-      setGaDisabled(true);
-      clearGaCookies();
-    }
-  }, [granted]);
+    if (active) beginGa();
+  }, [active]);
+
+  useEffect(() => {
+    if (!analyticsAllowed(savedAnswer())) clearGaCookies();
+  }, [record]);
 
   useEffect(() => {
     const pathBefore = pathSeen.current;
