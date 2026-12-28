@@ -1,6 +1,6 @@
-import { withoutQuery } from "./address";
-
 export const GA_MEASUREMENT_ID: string = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID ?? "";
+const TITLE_CHECK_MS = 50;
+const TITLE_WAIT_MS = 1000;
 
 declare global {
   interface Window {
@@ -17,13 +17,24 @@ export function isGaConfigured(): boolean {
   return isValidGaId(GA_MEASUREMENT_ID);
 }
 
-export function gaPageView(path: string): void {
+export function gaPage(path: string, pathBefore: string): void {
   if (typeof window === "undefined" || typeof window.gtag !== "function") return;
-  window.gtag("event", "page_view", {
-    page_path: path,
-    page_location: withoutQuery(window.location.href),
-    page_title: document.title,
-  });
+  const { origin } = window.location;
+  window.gtag("set", { page_location: origin + path, page_referrer: origin + pathBefore });
+}
+
+export function gaPageView(path: string): (() => void) | undefined {
+  if (typeof window === "undefined" || typeof window.gtag !== "function") return undefined;
+  const page = { page_path: path, page_location: window.location.origin + path };
+  const titleBefore = document.title;
+  let waited = 0;
+  const timer = setInterval(() => {
+    waited += TITLE_CHECK_MS;
+    if (document.title === titleBefore && waited < TITLE_WAIT_MS) return;
+    clearInterval(timer);
+    window.gtag?.("event", "page_view", { ...page, page_title: document.title });
+  }, TITLE_CHECK_MS);
+  return () => clearInterval(timer);
 }
 
 export function setGaDisabled(disabled: boolean, id: string = GA_MEASUREMENT_ID): void {
