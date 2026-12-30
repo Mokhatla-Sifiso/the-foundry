@@ -5,6 +5,7 @@ import { COOKIE_POLICY_VERSION } from "@/lib/privacy/policy";
 export const metadata: Metadata = {
   title: "Cookie Policy",
   description: "Every cookie and storage key this site sets, what it does, and how long it lives.",
+  alternates: { canonical: "/legal/cookies" },
 };
 export default function CookiePage(): React.ReactElement {
   return (

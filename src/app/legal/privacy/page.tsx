@@ -8,6 +8,7 @@ const UPDATED = "28 December 2026";
 export const metadata: Metadata = {
   title: "Privacy Policy",
   description: "How Mzwakhe Mokhatla handles personal data on this site.",
+  alternates: { canonical: "/legal/privacy" },
 };
 export default function PrivacyPage(): React.ReactElement {
   return (

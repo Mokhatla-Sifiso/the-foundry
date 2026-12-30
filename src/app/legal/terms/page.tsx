@@ -4,6 +4,7 @@ import { DATA_CONTROLLER, TERMS_VERSION } from "@/lib/privacy/policy";
 export const metadata: Metadata = {
   title: "Recruiter Terms",
   description: "What you agree to when you request access to download the CV.",
+  alternates: { canonical: "/legal/terms" },
 };
 export default function TermsPage(): React.ReactElement {
   return (
