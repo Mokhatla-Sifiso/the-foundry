@@ -11,9 +11,10 @@
     "test": "jest",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
+    "e2e": "playwright test",
     "typecheck": "tsc --noEmit",
-    "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"__mocks__/**/*.{ts,tsx}\" \"prisma/*.ts\" .github docs public \"*.{ts,tsx,mjs,json,md}\"",
-    "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"__mocks__/**/*.{ts,tsx}\" \"prisma/*.ts\" .github docs public \"*.{ts,tsx,mjs,json,md}\""
+    "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"__mocks__/**/*.{ts,tsx}\" \"prisma/*.ts\" \"e2e/**/*.{ts,mjs}\" .github docs public \"*.{ts,tsx,mjs,json,md}\"",
+    "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"__mocks__/**/*.{ts,tsx}\" \"prisma/*.ts\" \"e2e/**/*.{ts,mjs}\" .github docs public \"*.{ts,tsx,mjs,json,md}\""
   },
   "dependencies": {
     "@prisma/adapter-neon": "^7.8.0",
@@ -32,7 +33,9 @@
     "simple-icons": "^16.24.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.13.0",
     "@electric-sql/pglite": "0.4.1",
+    "@playwright/test": "1.63.0",
     "@tailwindcss/postcss": "^4",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/jest-dom": "^6.9.1",

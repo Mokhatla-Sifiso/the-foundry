@@ -26,6 +26,13 @@ force-pushed or deleted. Each check fails when:
 - **Tests** (`npm run test:coverage`): a test fails, or coverage of `src/lib/` or `src/hooks/` is
   below 80% of lines, statements and functions, or below 70% of branches.
 - **Build** (`npm run build`): the production build fails.
+- **Browser tests** (`npm run e2e`): in Chromium, WebKit, Firefox or a phone size, the gate, the
+  front page, guest, recruiter, executive or a legal page has a wrong status, no main heading, a
+  console error, a serious accessibility fault or a keyboard stop that does not show. The rule and
+  element pairs in `LEFT_OUT` in `e2e/pages.spec.ts` are not judged, so a pass does not mean that a
+  page has no accessibility fault. The host's speed script is answered empty, and `e2e/serve.mjs`
+  serves the build over https with a certificate made for the run. No form is sent and no setting
+  is read: run `npm run build` first, and `npx playwright install` once.
 - **Pull request shape** (on pull requests only): the title is not a conventional one, or the pull
   request adds and removes more than 400 lines. The `package-lock.json` in the top folder is not
   counted, and the log names it.
