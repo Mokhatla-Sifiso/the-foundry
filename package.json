@@ -16,7 +16,6 @@
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"__mocks__/**/*.{ts,tsx}\" \"prisma/*.ts\" .github docs public \"*.{ts,tsx,mjs,json,md}\""
   },
   "dependencies": {
-    "@neondatabase/serverless": "^1.1.0",
     "@prisma/adapter-neon": "^7.8.0",
     "@prisma/client": "^7.8.0",
     "@upstash/ratelimit": "^2.0.8",
