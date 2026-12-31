@@ -87,9 +87,11 @@ jobs:
   production-audit:
     name: Dependency audit
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
+    env:
+      IMAGE: "ghcr.io/aquasecurity/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36" # 0.77.0
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -102,7 +104,103 @@ jobs:
           node-version-file: ".nvmrc"
 
       - name: Audit the production packages
-        run: node .github/scripts/production-audit.mjs
+        run: node .github/scripts/production-audit.mjs --keep "${RUNNER_TEMP}/shipped"
+
+      - name: Refuse anything that could hide a finding from the tool
+        run: |
+          found=0
+          grep -rEq --exclude-dir=.git '(trivy|tfsec)[:]' . || found=$?
+          if [ "${found}" -ne 1 ]; then
+            echo "A comment for the tool was found, or the files could not be read."
+            exit 1
+          fi
+
+      - name: Pull the tool and download a fresh vulnerability database
+        run: |
+          docker pull --quiet "${IMAGE}" || { echo "The tool could not be pulled, so nothing was checked."; exit 1; }
+          cache="${RUNNER_TEMP}/trivy-cache"
+          mkdir -p "${cache}"
+          docker run --rm --pull never --volume "${cache}:/cache" "${IMAGE}" \
+            image --download-db-only --cache-dir /cache --disable-telemetry --skip-version-check ||
+            { echo "The vulnerability database could not be downloaded, so nothing was checked."; exit 1; }
+          docker run --rm --pull never --network none --volume "${cache}:/cache" "${IMAGE}" \
+            version --format json --cache-dir /cache > "${RUNNER_TEMP}/version.json"
+          updated="$(jq -r '.VulnerabilityDB.UpdatedAt // empty' "${RUNNER_TEMP}/version.json")"
+          echo "The vulnerability database is from: ${updated:-not stated}"
+          if ! jq -e '.VulnerabilityDB.UpdatedAt | sub("\\.[0-9]+Z$"; "Z") | now - fromdate <= 172800' \
+            "${RUNNER_TEMP}/version.json" > /dev/null; then
+            echo "The vulnerability database is missing its date or is more than 48 hours old."
+            exit 1
+          fi
+
+      - name: Prove that known faults are found, then scan
+        run: |
+          work="${RUNNER_TEMP}/package-scan"
+          mkdir -p "${work}/proof" "${work}/settings"
+          printf '%s\n' '{"name":"proof","version":"1.0.0","dependencies":{"minimist":"0.0.8"},"devDependencies":{"lodash":"4.17.4"}}' \
+            > "${work}/proof/package.json"
+          printf '{"name":"proof","version":"1.0.0","lockfileVersion":3,"packages":{"":%s,%s,%s}}\n' \
+            "$(cat "${work}/proof/package.json")" \
+            '"node_modules/minimist":{"version":"0.0.8","resolved":"https://registry.npmjs.org/minimist/-/minimist-0.0.8.tgz","integrity":"sha512-miQKw5Hv4NS1Psg2517mV4e4dYNaO3++hjAvLOAzKqZ61rH8NS1SK+vbfBWZ5PY/Me/bEWhUwqMghEW5Fb9T7Q=="}' \
+            '"node_modules/lodash":{"version":"4.17.4","resolved":"https://registry.npmjs.org/lodash/-/lodash-4.17.4.tgz","integrity":"sha512-6X37Sq9KCpLSXEh8uM12AKYlviHPNNk4RxiGBn4cmKGJinbXBneWIV7iE/nXkM928O7ytHcHb6+X6Svl0f4hXg==","dev":true}' \
+            > "${work}/proof/package-lock.json"
+          printf 'FROM alpine:3.22\nUSER root\n' > "${work}/settings/Dockerfile"
+          (cd "${work}/proof" && node "${GITHUB_WORKSPACE}/.github/scripts/production-audit.mjs" \
+            --keep "${work}/proof-list") > "${work}/proof.log" 2>&1 || true
+
+          scan() {
+            local label="$1" folder="$2" report="$3" code=0
+            shift 3
+            docker run --rm --pull never --network none --volume "${folder}:/src:ro" \
+              --volume "${RUNNER_TEMP}/trivy-cache:/cache" "${IMAGE}" \
+              fs --cache-dir /cache "$@" --severity HIGH,CRITICAL --skip-db-update \
+              --skip-java-db-update --skip-check-update --offline-scan --disable-telemetry \
+              --skip-version-check --config "" --ignorefile "" --format json /src \
+              > "${report}" 2> "${work}/messages.txt" || code=$?
+            if [ "${code}" -ne 0 ] || ! jq -es 'length == 1 and .[0].SchemaVersion == 2' "${report}" > /dev/null 2>&1; then
+              sed 's/::/??/g; s/##\[/??/g' "${work}/messages.txt"
+              echo "${label}: the tool gave no complete report and answered ${code}."
+              exit 1
+            fi
+          }
+
+          scan_packages() {
+            local label="$1" list="$2" report="$3"
+            scan "${label}" "${list}" "${report}" --scanners vuln --include-dev-deps --list-all-pkgs
+            if ! jq -e --slurpfile lock "${list}/package-lock.json" '
+              ([$lock[0].packages | to_entries[] | select(.key != "")
+                | "\(.value.name // (.key | split("node_modules/") | last))@\(.value.version)"]) as $kept
+              | [.Results[]? | select(.Target == "package-lock.json") | .Packages[]? | "\(.Name)@\(.Version)"] as $read
+              | ($kept | length) > 0 and $kept - $read == []' "${report}" > /dev/null; then
+              echo "${label}: the report does not hold every package of the list."
+              exit 1
+            fi
+          }
+
+          scan_packages "Proof" "${work}/proof-list" "${work}/proof.json"
+          scan "Proof of settings" "${work}/settings" "${work}/proof-settings.json" --scanners misconfig
+          if ! jq -e 'any(.Results[].Vulnerabilities[]?;
+              .PkgName == "minimist" and .VulnerabilityID == "CVE-2021-44906" and .Severity == "CRITICAL")
+            and all(.Results[].Packages[]?; .Name != "lodash")' "${work}/proof.json" > /dev/null ||
+            ! jq -e 'any(.Results[]?.Misconfigurations[]?; .ID == "DS-0002" or .ID == "DS002")' \
+              "${work}/proof-settings.json" > /dev/null; then
+            echo "Proof failed: a known fault was not found, or a development package was listed."
+            exit 1
+          fi
+          echo "Proof passed: the known faults are found and the development package is left out."
+
+          scan_packages "The shipped packages" "${RUNNER_TEMP}/shipped" "${work}/packages.json"
+          scan "The settings" "${GITHUB_WORKSPACE}" "${work}/repository.json" --scanners misconfig
+          jq -r '.Results[]? | (.Target | @json) as $file
+            | (.Vulnerabilities[]? | "Found: \(.Severity) \(.PkgName | @json) \(.InstalledVersion | @json) \(.VulnerabilityID | @json), fixed in \(.FixedVersion // "no version" | @json)"),
+              (.Misconfigurations[]? | select(.Status == "FAIL") | "Found: \(.Severity) \(.ID | @json) in \($file)")' \
+            "${work}/packages.json" "${work}/repository.json"
+          if ! jq -es '[.[].Results[]? | .Vulnerabilities[]?, (.Misconfigurations[]? | select(.Status == "FAIL"))] == []' \
+            "${work}/packages.json" "${work}/repository.json" > /dev/null; then
+            echo "A high or critical fault was found."
+            exit 1
+          fi
+          echo "Nothing high or critical found."
 
   migration-check:
     name: Migration check

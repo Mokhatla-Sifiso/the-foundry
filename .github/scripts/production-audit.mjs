@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -104,6 +104,19 @@ function cutDownProblems(project, real, kept) {
   return [...altered, ...absent, ...companions];
 }
 
+function keepFolder([option, folder, ...rest]) {
+  if (option === undefined) return null;
+  if (option === "--keep" && folder && rest.length === 0) return path.resolve(folder);
+  throw new Error("The only option is --keep followed by a folder.");
+}
+
+function keep(from, to) {
+  mkdirSync(to, { recursive: true });
+  for (const file of ["package.json", "package-lock.json"]) {
+    copyFileSync(path.join(from, file), path.join(to, file));
+  }
+}
+
 function shippedList() {
   const project = readJson("package.json");
   delete project.devDependencies;
@@ -130,7 +143,9 @@ function report({ name, severity, via = [] }) {
 }
 
 try {
+  const wanted = keepFolder(process.argv.slice(2));
   const folder = shippedList();
+  if (wanted) keep(folder, wanted);
   askKnownQuestion();
   const { status, counts, found } = audit(folder);
   console.log(`Critical: ${counts.critical}. High: ${counts.high}.`);

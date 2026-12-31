@@ -29,11 +29,14 @@ force-pushed or deleted. Each check fails when:
 - **Pull request shape** (on pull requests only): the title is not a conventional one, or the pull
   request adds and removes more than 400 lines. The `package-lock.json` in the top folder is not
   counted, and the log names it.
-- **Dependency audit:** the audit of the packages the live site ships with reports an advisory
-  rated high or critical, or could not be asked or read. It covers the packages the live site
-  ships with. Packages used only to build or test the site are not covered. It reads the
-  advisories that `npm audit` knows of, so a passed audit does not mean that no weakness is known.
-  An advisory published by others can fail its next run although nothing in the project has changed.
+- **Dependency audit:** two readers, `npm audit` and Trivy, look at the packages the live site ships
+  with, a list made afresh from `package.json` on every run. It fails when either reports an
+  advisory rated high or critical, or could not be asked or read. It also fails on a high or
+  critical unsafe setting in a file such as a Dockerfile, when Trivy's database is more than two
+  days old, and when Trivy misses a made-up known fault. Packages used only to build or test the
+  site are not covered. Both read published advisories, so a passed audit does not mean that no
+  weakness is known. An advisory published by others can fail its next run although nothing in the
+  project has changed.
 - **Migration check** (`.github/scripts/migration-check.mjs`): on an empty PostgreSQL 17.12 made for
   the run and thrown away after it, a database migration or its `down.sql` does not work, a
   migration changes or removes what was there without an approval, or `prisma/schema.prisma` is not
