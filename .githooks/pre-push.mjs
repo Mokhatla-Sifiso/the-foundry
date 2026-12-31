@@ -1,6 +1,7 @@
-import { execFileSync, spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { TITLE_ADVICE, TITLE_PATTERN } from "../.github/scripts/title-rule.mjs";
+import { failedCheck, inCommit } from "./clean-checkout.mjs";
 
 const CHECKS = ["typecheck", "test"];
 const SETTINGS = /^\.env(\..+)?$/i;
@@ -21,52 +22,40 @@ const badlyNamed = (commits) =>
     .filter(Boolean)
     .filter((line) => !TITLE_PATTERN.test(line.slice(line.indexOf(" ") + 1)));
 
-function refusal(refs) {
-  const settings = readdirSync(".").filter((name) => SETTINGS.test(name) && name !== EXAMPLE);
+function refusal(commits) {
+  const settings = commits
+    .flatMap((commit) => git("ls-tree", "--name-only", commit).split("\n"))
+    .filter((name) => SETTINGS.test(name) && name !== EXAMPLE);
   if (settings.length > 0) {
-    return `This copy holds ${settings.join(", ")}. The tests do not run beside live settings.`;
+    return `A pushed commit holds ${settings[0]}. A settings file is not pushed or tested.`;
   }
-  const head = git("rev-parse", "HEAD");
-  const other = refs.find(([, commit]) => git("rev-parse", `${commit}^{commit}`) !== head);
-  if (other) return `${other[0]} is not the commit checked out here. Check it out, then push.`;
-  const overlooked = git("ls-files", "-v")
-    .split("\n")
-    .some((line) => /^[a-zS] /.test(line));
-  if (overlooked || git("status", "--porcelain", "--untracked-files=all") !== "") {
-    return "The folder differs from the commit that would be pushed. Commit or remove the difference.";
+  if (commits.some((commit) => inCommit(commit, EXAMPLE) === "")) {
+    return "A pushed commit holds no .env.example, so the settings to take away are not known.";
   }
-  const named = badlyNamed(refs.map(([, commit]) => commit));
+  if (!existsSync("node_modules")) return "No packages are installed here. Run npm ci, then push.";
+  const named = badlyNamed(commits);
   if (named.length > 0) return `${TITLE_ADVICE}\nThese commits do not:\n${named.join("\n")}`;
   return null;
 }
 
-function withoutSettings() {
+function withoutSettings(commit) {
   const env = { ...process.env };
   const gitNames = git("rev-parse", "--local-env-vars").split("\n");
-  const siteNames = readFileSync(EXAMPLE, "utf8")
+  const siteNames = inCommit(commit, EXAMPLE)
     .split("\n")
     .map((line) => line.split("=")[0]);
   for (const name of [...gitNames, ...siteNames]) delete env[name];
   return env;
 }
 
-function failedCheck() {
-  const env = withoutSettings();
-  return CHECKS.find(
-    (check) => spawnSync("npm", ["run", check], { env, stdio: "inherit" }).status !== 0,
-  );
-}
-
-function problem() {
+async function problem() {
   const refs = pushedRefs();
   if (refs.length === 0) return null;
-  const refused = refusal(refs);
-  if (refused) return refused;
-  const failed = failedCheck();
-  return failed ? `npm run ${failed} failed.` : null;
+  const commits = [...new Set(refs.map(([, commit]) => git("rev-parse", `${commit}^{commit}`)))];
+  return refusal(commits) ?? (await failedCheck(commits, CHECKS, withoutSettings));
 }
 
-const found = problem();
+const found = await problem();
 if (found) {
   console.error(`Push stopped. ${found}`);
   process.exitCode = 1;

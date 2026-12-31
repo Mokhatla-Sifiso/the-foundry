@@ -1,11 +1,13 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,11 +27,15 @@ const ENV: NodeJS.ProcessEnv = {
   GIT_COMMITTER_EMAIL: "test@example.invalid",
 };
 const CHECK = `
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 const kind = process.argv[2];
 const { DATABASE_URL = "", GIT_DIR = "" } = process.env;
-appendFileSync(process.env.CHECKS_RUN, JSON.stringify({ kind, DATABASE_URL, GIT_DIR }) + "\\n");
-process.exit(readFileSync("source.txt", "utf8").includes(kind + "-fault") ? 1 : 0);
+const source = readFileSync("source.txt", "utf8");
+const settings = existsSync(".env.local");
+const seen = { kind, DATABASE_URL, GIT_DIR, settings, source };
+appendFileSync(process.env.CHECKS_RUN, JSON.stringify(seen) + "\\n");
+if (source === kind + "-hang") setTimeout(() => {}, 30_000);
+else process.exit(source.includes(kind + "-fault") ? 1 : 0);
 `;
 let made = 0;
 
@@ -47,10 +53,12 @@ function makeCopy() {
   const dir = path.join(room, "copy");
   const remote = path.join(room, "remote.git");
   const log = path.join(room, "checks-run");
+  const temporary = path.join(room, "tmp");
+  const settings = { ...ENV, CHECKS_RUN: log, TMPDIR: temporary };
   const git = (args: string[], env: Record<string, string> = {}): Result => {
     const result = spawnSync("git", args, {
       cwd: dir,
-      env: { ...ENV, CHECKS_RUN: log, ...env },
+      env: { ...settings, ...env },
       encoding: "utf8",
       timeout: 30_000,
     });
@@ -71,7 +79,19 @@ function makeCopy() {
   const push = (ref = "main", env: Record<string, string> = {}): Result =>
     git(["push", "--quiet", "origin", ref], env);
   const onRemote = (): string => must("ls-remote", "origin", "refs/heads/main").split("\t")[0];
-  const checksRun = (): { kind: string; DATABASE_URL: string; GIT_DIR: string }[] =>
+  const leftBehind = (): number =>
+    readdirSync(temporary).filter((name) => name.startsWith("push-check-")).length +
+    must("worktree", "list").split("\n").length -
+    1;
+  const interrupt = async (): Promise<boolean> => {
+    const options = { cwd: dir, env: settings, detached: true };
+    const child = spawn("git", ["push", "--quiet", "origin", "main"], options);
+    const closed = new Promise<number | null>((done) => child.on("close", done));
+    while (!existsSync(log)) await new Promise((done) => setTimeout(done, 50));
+    process.kill(-Number(child.pid), "SIGINT");
+    return (await closed) !== 0;
+  };
+  const checksRun = (): Record<"kind" | "DATABASE_URL" | "source", string>[] =>
     existsSync(log)
       ? readFileSync(log, "utf8")
           .trim()
@@ -79,15 +99,17 @@ function makeCopy() {
           .map((line) => JSON.parse(line))
       : [];
 
+  mkdirSync(temporary, { recursive: true });
   mkdirSync(path.join(dir, ".github/scripts"), { recursive: true });
   spawnSync("git", ["init", "--quiet", "--bare", remote], { env: ENV });
   must("init", "--quiet", "--initial-branch", "main");
   must("remote", "add", "origin", remote);
   cpSync(".githooks", path.join(dir, ".githooks"), { recursive: true });
   cpSync(".github/scripts", path.join(dir, ".github/scripts"), { recursive: true });
+  symlinkSync(path.resolve("node_modules"), path.join(dir, "node_modules"));
   must("config", "core.hooksPath", ".githooks");
   write("check.mjs", CHECK);
-  write(".gitignore", ".env\n.env.local\n");
+  write(".gitignore", ".env\n.env.local\nnode_modules\n");
   write(".env.example", "DATABASE_URL=\n");
   write(
     "package.json",
@@ -105,7 +127,20 @@ function makeCopy() {
     (folder: string): typeof git =>
     (args, env) =>
       git(["-C", folder, ...args], env);
-  return { room, git, must, write, commit, push, onRemote, checksRun, editorWriting, at };
+  return {
+    room,
+    git,
+    must,
+    write,
+    commit,
+    push,
+    onRemote,
+    checksRun,
+    editorWriting,
+    at,
+    leftBehind,
+    interrupt,
+  };
 }
 
 describe("the commit message hook", () => {
@@ -189,52 +224,35 @@ describe("the hook before a push", () => {
     expect(copy.onRemote()).toBe("");
   });
 
+  it("tests the committed state, not the work in the folder, and removes earlier leftovers", () => {
+    const copy = makeCopy();
+    copy.commit("sound");
+    const left = path.join(copy.room, "push-check-999999999-old/checkout");
+    copy.must("worktree", "add", "--quiet", "--detach", left);
+    copy.write("source.txt", "types-fault, not committed");
+    copy.write("left-over.ts", "");
+    expect(copy.push().passed).toBe(true);
+    expect(copy.checksRun().map(({ source }) => source)).toEqual(["sound", "sound"]);
+    expect(copy.must("status", "--porcelain")).toContain("source.txt");
+    expect(copy.leftBehind()).toBe(0);
+  });
+
   it("stops a broken commit hidden behind a corrected file", () => {
     const copy = makeCopy();
     copy.commit("types-fault");
     copy.write("source.txt", "corrected and not committed");
     const result = copy.push();
     expect(result.passed).toBe(false);
-    expect(result.output).toContain("differs from the commit");
+    expect(result.output).toContain("npm run typecheck failed");
+    expect(copy.leftBehind()).toBe(0);
   });
 
-  it("stops when a file that is not tracked lies in the folder", () => {
+  it("checks every commit of a push, not only the one checked out", () => {
     const copy = makeCopy();
-    copy.commit("sound");
-    copy.write("left-over.ts", "");
-    expect(copy.push().passed).toBe(false);
-  });
-
-  it.each(["--assume-unchanged", "--skip-worktree"])(
-    "stops when Git has been told to overlook a changed file with %s",
-    (flag) => {
-      const copy = makeCopy();
-      copy.commit("types-fault");
-      copy.must("update-index", flag, "source.txt");
-      copy.write("source.txt", "corrected and overlooked");
-      expect(copy.push().passed).toBe(false);
-    },
-  );
-
-  it("sees a file that is not tracked although Git is set to hide such files", () => {
-    const copy = makeCopy();
-    copy.commit("sound");
-    copy.must("config", "status.showUntrackedFiles", "no");
-    copy.write("left-over.ts", "");
-    expect(copy.push().passed).toBe(false);
-  });
-
-  it.each([
-    ["main", "side"],
-    ["side", "main"],
-  ])("compares every ref of a push, here %s then %s", (first, second) => {
-    const copy = makeCopy();
-    copy.commit("first");
+    copy.commit("types-fault");
     copy.must("branch", "side");
-    copy.commit("second");
-    const result = copy.git(["push", "--quiet", "origin", first, second]);
-    expect(result.passed).toBe(false);
-    expect(result.output).toContain("refs/heads/side is not the commit checked out");
+    copy.commit("sound");
+    expect(copy.git(["push", "--quiet", "origin", "main", "side"]).passed).toBe(false);
   });
 
   it("lets an annotated tag on the checked-out commit through", () => {
@@ -244,14 +262,15 @@ describe("the hook before a push", () => {
     expect(copy.push("v1").passed).toBe(true);
   });
 
-  it("stops a commit that is not the one checked out", () => {
+  it("cleans up when the push is broken off with Ctrl+C", async () => {
     const copy = makeCopy();
-    copy.commit("types-fault");
-    copy.must("switch", "--quiet", "--create", "side");
-    copy.commit("sound");
-    const result = copy.push("main");
-    expect(result.passed).toBe(false);
-    expect(result.output).toContain("not the commit checked out");
+    copy.commit("types-hang");
+    expect(await copy.interrupt()).toBe(true);
+    for (let tries = 0; tries < 100 && copy.leftBehind() > 0; tries += 1) {
+      await new Promise((done) => setTimeout(done, 100));
+    }
+    expect(copy.leftBehind()).toBe(0);
+    expect(copy.onRemote()).toBe("");
   });
 
   it("stops a push that holds an earlier commit whose message breaks the rule", () => {
@@ -291,26 +310,47 @@ describe("the hook before a push", () => {
     expect(copy.push().passed).toBe(true);
   });
 
-  it.each([".env", ".env.local", ".env.production", ".env.test.local", ".ENV.LOCAL", ".Env.local"])(
-    "stops, and runs nothing, when the copy holds %s",
-    (name) => {
-      const copy = makeCopy();
-      copy.commit("sound");
-      copy.write(name, "DATABASE_URL=made-up\n");
-      const result = copy.push();
-      expect(result.passed).toBe(false);
-      expect(result.output).toContain(`This copy holds ${name}`);
-      expect(copy.checksRun()).toEqual([]);
-    },
-  );
+  it("passes with a settings file in the folder, which the checks never see", () => {
+    const copy = makeCopy();
+    copy.commit("sound");
+    copy.write(".env.local", "DATABASE_URL=made-up\n");
+    expect(copy.push().passed).toBe(true);
+    expect(copy.checksRun()).toEqual([
+      expect.objectContaining({ kind: "types", DATABASE_URL: "", settings: false }),
+      expect.objectContaining({ kind: "tests", DATABASE_URL: "", settings: false }),
+    ]);
+  });
+
+  it.each([".env.production", ".ENV.LOCAL"])("stops a commit that holds %s", (name) => {
+    const copy = makeCopy();
+    copy.write(name, "DATABASE_URL=made-up\n");
+    copy.write("source.txt", "sound");
+    copy.must("add", "--all", "--force", "--", name, ".");
+    copy.must("commit", "--quiet", "--no-verify", "--message", GOOD);
+    const result = copy.push();
+    expect(result.passed).toBe(false);
+    expect(result.output).toContain(`holds ${name}`);
+    expect(copy.checksRun()).toEqual([]);
+  });
+
+  it("stops a commit that holds no .env.example, and runs nothing", () => {
+    const copy = makeCopy();
+    copy.commit("sound");
+    copy.must("rm", "--quiet", ".env.example");
+    copy.must("commit", "--quiet", "--message", GOOD);
+    const result = copy.push("main", { DATABASE_URL: "made-up" });
+    expect(result.passed).toBe(false);
+    expect(result.output).toContain("holds no .env.example");
+    expect(copy.checksRun()).toEqual([]);
+  });
 
   it("gives the checks no setting from the shell and no address of this repository", () => {
     const copy = makeCopy();
     copy.commit("sound");
     expect(copy.push("main", { DATABASE_URL: "made-up" }).passed).toBe(true);
     expect(copy.checksRun()).toEqual([
-      { kind: "types", DATABASE_URL: "", GIT_DIR: "" },
-      { kind: "tests", DATABASE_URL: "", GIT_DIR: "" },
+      expect.objectContaining({ kind: "types", DATABASE_URL: "", GIT_DIR: "" }),
+      expect.objectContaining({ kind: "tests", DATABASE_URL: "", GIT_DIR: "" }),
     ]);
   });
 
@@ -319,8 +359,9 @@ describe("the hook before a push", () => {
     copy.commit("sound");
     const linked = path.join(copy.room, "linked");
     copy.must("worktree", "add", "--quiet", "-b", "other", linked);
+    symlinkSync(path.resolve("node_modules"), path.join(linked, "node_modules"));
     expect(copy.at(linked)(["push", "--quiet", "origin", "other"]).passed).toBe(true);
-    expect(copy.checksRun().map(({ GIT_DIR }) => GIT_DIR)).toEqual(["", ""]);
+    expect(copy.checksRun()).toMatchObject([{ GIT_DIR: "" }, { GIT_DIR: "" }]);
   });
 
   it("lets a branch be deleted without running the checks", () => {

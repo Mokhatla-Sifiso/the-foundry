@@ -68,18 +68,20 @@ git config core.hooksPath .githooks
 ```
 
 The hooks run from the branch that is checked out, whatever that branch holds. Do not check out a
-branch from outside this repository in a copy where they are switched on. Read it on GitHub first.
+branch from outside this repository in a copy where they are switched on. Read it on GitHub first. A
+push also runs the code of each pushed commit, so do not push a branch from outside that you have
+not read.
 
 - **On a commit:** the first line of the message follows the rule for the title of a pull request.
   A merge keeps the message Git writes.
 - **On a push:** the same rule is read for every commit that no remote holds yet, merges aside.
-  Then `npm run typecheck` and `npm run test` run, on the commit that is checked out. Earlier
-  commits of the push are not type-checked or tested. The push stops if anything fails, if a pushed
-  commit is not the one checked out, if the folder differs from the commit, or if the copy holds
-  `.env.local` or another `.env` file besides `.env.example`, in any letter case.
+  Then `npm run typecheck` and `npm run test` run on each pushed commit, in a clean checkout in the
+  system's temporary folder, without the variables that `.env.example` names. Uncommitted work and
+  settings files in this folder are not in it and do not stop a push. A push stops if a check fails
+  or a pushed commit itself holds a settings file.
 
-A file that Git ignores does not count as a difference: a commit that needs one passes here and
-fails in the pipeline. Installed packages are not compared with the commit either. Both hooks can be
+The checkout uses the packages and the Prisma client installed in this folder. If they do not match
+the commit, the hook says so and goes on, and the pipeline may answer differently. Both hooks can be
 passed by with Git's `--no-verify`. The pipeline runs its checks either way.
 
 ## How a change reaches the live site
